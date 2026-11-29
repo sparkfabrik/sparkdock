@@ -124,6 +124,22 @@ class CodexGuardTest(CodexFixture):
             self.read("\n".join(lines[a - 1 : b]))
         self.assertIn("sf-writing-style", self.state()["loaded"])
 
+    def test_small_file_notice_skips_the_chunking_explanation(self):
+        p = self.skills["sf-writing-style"]
+        p.write_text("Rule 1\nRule 2\n")
+        self.run_hook(self.payload())
+        notice = codex.read_notice([p], self.state(), "Then retry.")
+        self.assertEqual(notice, f"Read with: sed -n '1,2p' {p}. Then retry.")
+
+    def test_notice_lead_matches_the_commands(self):
+        small, big = self.skills["sf-writing-style"], self.skills["glab"]
+        small.write_text("Rule 1\n")
+        big.write_text(("x" * 80 + "\n") * 400)
+        self.run_hook(self.payload())
+        self.assertIn("in parts", codex.read_notice([big, small], self.state(), ""))
+        both = codex.read_notice([small, small], self.state(), "")
+        self.assertTrue(both.startswith("Run each command on its own: "))
+
     def test_one_skill_read_does_not_count_for_another(self):
         self.run_hook(self.payload())
         glab = self.skills["glab"]
