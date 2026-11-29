@@ -122,12 +122,17 @@ def read_commands(path, state):
 
 
 def read_notice(paths, state, then):
-    commands = [c for path in paths for c in read_commands(path, state)]
-    return (
-        "Codex shows about 10,000 tokens of each command's output, so read these "
-        "files in parts. Run each command once, on its own, and do not read the "
-        "same lines again: " + "; ".join(commands) + ". " + then
-    )
+    per_path = [read_commands(path, state) for path in paths]
+    commands = [c for cmds in per_path for c in cmds]
+    if any(len(cmds) > 1 for cmds in per_path):
+        lead = (
+            "Codex shows about 10,000 tokens of each command's output, so read these "
+            "files in parts. Run each command once, on its own, and do not read the "
+            "same lines again: "
+        )
+    else:
+        lead = "Read with: "
+    return lead + "; ".join(commands) + ". " + then
 
 
 def response_text(value):
