@@ -131,7 +131,7 @@ def read_notice(paths, state, then):
             "same lines again: "
         )
     else:
-        lead = "Read with: "
+        lead = "Read with: " if len(commands) == 1 else "Run each command on its own: "
     return lead + "; ".join(commands) + ". " + then
 
 
