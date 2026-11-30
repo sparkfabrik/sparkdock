@@ -7,20 +7,20 @@ The guards request writing guidance before supported publishing calls. They conf
 Sparkdock provisioning installs both guards. The companion sf-toolbox change installs them on Linux. For an existing installation:
 
 ```bash
-sjust writing-guard-enable
-sjust writing-guard-info
+sjust sf-harness-guards
+sjust sf-harness-guards info
 ```
+
+`sf-harness-guards` also installs the Codex agent kubeconfig (see [Agent kubeconfig](#agent-kubeconfig)).
 
 Use `ajust` on Linux. Start a new Claude session after installation. In Codex, open `/hooks` and review/trust the new definitions. Registration alone does not activate untrusted hooks. The installer never changes trust, approval or sandbox settings.
 
-Remove both registrations with `sjust writing-guard-disable`. Provisioning can reinstall them. For a persistent runtime opt-out, set an environment variable before starting the agent:
+Remove both registrations with `sjust sf-harness-guards uninstall`. Provisioning can reinstall them. For a persistent runtime opt-out, set an environment variable before starting the agent:
 
 - `SPARKDOCK_WRITING_GUARD=0`: skip writing guidance and reminders; retain CLI platform requirements.
 - `SPARKDOCK_GH_GATE=0`: skip the entire guard in either agent.
 
 Both accept `0`, `off`, `false` and `no`, ignoring case and whitespace. They do not prevent the agent from loading skills independently.
-
-The `claude-gh-gate-enable`, `claude-gh-gate-disable` and `claude-gh-gate-info` commands manage Claude alone. Corresponding Codex commands are `codex-writing-guard-enable`, `codex-writing-guard-disable` and `codex-writing-guard-info`.
 
 Ansible tags `claude-gh-gate` and `codex-writing-guard` install only the named agent. Use `writing-guard` for both. Empty `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and `XDG_CACHE_HOME` values use their home-directory defaults.
 
@@ -64,11 +64,11 @@ Unavailable, empty, unreadable, broken-link and manual-only skills are skipped. 
 
 Installation preserves unrelated hooks and backs up existing JSON files. Re-running enable repairs partial registrations. `sf-harness-sync` runs `claude-gh-gate.py repair` first, before it fetches anything, so an offline sync still repairs. When the guard is registered in the user settings, repair completes a partial registration and resets the matchers of the guard's own entries to the current ones, including customised matchers; it never enables a guard that is off. Claude reads hook matchers at session start, so a repair takes effect in a new session.
 
-A registration whose `PostToolUse` matcher does not include `Read` cannot record reference reads. When the user settings show such a matcher, the guard skips the reference check with a one-time notice. A stale registration in project, local or managed settings, or a repair the open session has not reloaded, is caught from the session instead: when no Read result has reached the hook, a reference is requested once and the next call passes with a notice. A reference is requested at most twice per context: startup, clear and compaction reset the count. The notices say to run `claude-gh-gate-enable` and start a new Claude Code session. The shared installer reports a change when either registration changes. Malformed Codex settings and malformed Claude hook objects are not overwritten.
+A registration whose `PostToolUse` matcher does not include `Read` cannot record reference reads. When the user settings show such a matcher, the guard skips the reference check with a one-time notice. A stale registration in project, local or managed settings, or a repair the open session has not reloaded, is caught from the session instead: when no Read result has reached the hook, a reference is requested once and the next call passes with a notice. A reference is requested at most twice per context: startup, clear and compaction reset the count. The notices say to run `sf-harness-guards` and start a new Claude Code session. The shared installer reports a change when either registration changes. Malformed Codex settings and malformed Claude hook objects are not overwritten.
 
 ## Diagnostics and limits
 
-`writing-guard-info` reports registrations, bypasses and coverage. In Codex, `/hooks` remains the authority for trust and activation.
+`sf-harness-guards info` reports registrations, bypasses and coverage. In Codex, `/hooks` remains the authority for trust and activation.
 
 State lives under `${XDG_CACHE_HOME:-~/.cache}/sparkdock/{claude,codex}-skill-gate/`. Each private JSON file records confirmed/requested/skipped skills and the last matched tool decision, including the notices and reminder context it emitted. It does not record message bodies. Read this state together with hook events to distinguish a skipped check from a confirmed load.
 
@@ -83,3 +83,9 @@ Run `just test-python` for classifier, runtime, installer and lifecycle tests. L
 - [Claude skill content lifecycle](https://code.claude.com/docs/en/skills#skill-content-lifecycle)
 - [Shared guard live test results](shared-writing-guard-results.json)
 - [Earlier Claude-only test results](claude-writing-guard-results.json)
+
+## Agent kubeconfig
+
+Codex shells get `KUBECONFIG=~/.local/state/agents/kube/config` through `shell_environment_policy.set` in `$CODEX_HOME/config.toml`, so `gcloud container clusters get-credentials` and `kubectl config` write there instead of `~/.kube/config`. Claude Code gets the same value from the SparkFabrik managed settings.
+
+The installer adds one marked line, and `uninstall` removes only that line. It leaves the config alone when `KUBECONFIG` is already set there. Codex profiles, environment allowlists and project configs that change `KUBECONFIG` are not checked. The Ansible tag is `agent-kubeconfig`.

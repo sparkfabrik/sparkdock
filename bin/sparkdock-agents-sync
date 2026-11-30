@@ -725,7 +725,7 @@ apply_skill_action() {
     fi
     if [[ "${skill}" == "gh" ]] && gh_gate_is_enabled; then
         log_warn "The Claude Code gh gate is enabled and blocks 'gh' until the gh skill loads."
-        log_info "Run '$(get_harness_runner) claude-gh-gate-disable', or set SPARKDOCK_GH_GATE=0, to keep using gh."
+        log_info "Set SPARKDOCK_GH_GATE=0 before starting Claude Code to keep using gh."
     fi
 }
 

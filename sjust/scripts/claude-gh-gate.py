@@ -58,7 +58,7 @@ def _reads_tracked():
 
 
 STALE_HINT = (
-    "Run `sjust claude-gh-gate-enable` (`ajust` on Linux), then start a new "
+    "Run `sjust sf-harness-guards` (`ajust` on Linux), then start a new "
     "Claude Code session."
 )
 
@@ -266,8 +266,8 @@ def cmd_enable():
         cs.unregister_hook(data, event, SCRIPT_PATH)
         cs.register_hook(data, event, matcher, HOOK_COMMAND, SCRIPT_PATH)
     cs.atomic_write(data)
-    print(f"Skill gate enabled in {settings}. Backup: {backup}")
-    print("Start a new Claude Code session. Disable with: claude-gh-gate-disable")
+    print(f"Hooks added to {settings} (backup: {backup})")
+    print("Start a new Claude Code session. Remove with: sf-harness-guards uninstall")
     return 0
 
 
@@ -286,18 +286,18 @@ def cmd_disable():
     cs = _settings_lib()
     settings = cs.settings_path()
     if not settings.exists():
-        print(f"No {settings}; nothing to disable.")
+        print(f"Claude writing guard not installed: no {settings}.")
         return 0
     data = json.loads(settings.read_text())
     cs.validate_hooks(data, HOOKS)
     if not any(cs.registered_matchers(data, event, SCRIPT_PATH) for event in HOOKS):
-        print(f"Skill gate not registered in {settings}.")
+        print(f"Claude writing guard not installed in {settings}.")
         return 0
     backup = cs.backup()
     for event in HOOKS:
         cs.unregister_hook(data, event, SCRIPT_PATH)
     cs.atomic_write(data)
-    print(f"Skill gate removed from {settings}. Backup: {backup}")
+    print(f"Hooks removed from {settings} (backup: {backup})")
     return 0
 
 
@@ -317,7 +317,7 @@ def cmd_info():
         "Requires gh/glab; supported CLI and Slack/GitHub/GitLab MCP writes require sf-writing-style."
     )
     print(
-        "Partial registration is repaired by claude-gh-gate-enable. Missing skills are skipped."
+        "Partial registration is repaired by sf-harness-guards. Missing skills are skipped."
     )
     for variable in ("SPARKDOCK_GH_GATE", "SPARKDOCK_WRITING_GUARD"):
         print(f"{variable}: {'off' if guard.disabled(variable) else 'on'}")

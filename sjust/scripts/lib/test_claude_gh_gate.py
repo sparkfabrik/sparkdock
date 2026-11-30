@@ -559,12 +559,10 @@ class GateHookTest(unittest.TestCase):
         self.assertEqual(self.run_hook(command).returncode, 2)
         r = self.run_hook(command)
         self.assertEqual(r.returncode, 0)
-        self.assertIn("claude-gh-gate-enable", r.stdout)
+        self.assertIn("sf-harness-guards", r.stdout)
         self.assertIn("new Claude Code session", r.stdout)
         r = self.run_hook(command)
-        self.assertEqual(
-            (r.returncode, "claude-gh-gate-enable" in r.stdout), (0, False)
-        )
+        self.assertEqual((r.returncode, "sf-harness-guards" in r.stdout), (0, False))
 
     def test_stale_registration_in_project_settings(self):
         self.register("Skill", self.project / ".claude" / "settings.json")
@@ -583,17 +581,17 @@ class GateHookTest(unittest.TestCase):
         self.load("gh", "sf-writing-style", references=False)
         r = self.run_hook(self.bash("gh pr create --body 'Add a filter.'"))
         self.assertEqual(r.returncode, 0)
-        self.assertIn("claude-gh-gate-enable", r.stdout)
+        self.assertIn("sf-harness-guards", r.stdout)
 
     def test_stale_registration_skips_the_references_once(self):
         self.register("Skill")
         self.load("gh", "sf-writing-style", references=False)
         r = self.run_hook(self.bash("gh pr create --body 'Add a filter.'"))
         self.assertEqual(r.returncode, 0)
-        self.assertIn("claude-gh-gate-enable", r.stdout)
+        self.assertIn("sf-harness-guards", r.stdout)
         r = self.run_hook(self.bash("gh pr create --body 'Add a filter.'"))
         self.assertEqual(r.returncode, 0)
-        self.assertNotIn("claude-gh-gate-enable", r.stdout)
+        self.assertNotIn("sf-harness-guards", r.stdout)
 
     def test_current_registration_requires_the_references(self):
         self.register("Skill|Read")

@@ -277,14 +277,14 @@ def manage(action):
             f"Codex writing guard already {'enabled' if configured else 'disabled'} in {path}"
         )
         return 0
-    if path.exists():
-        settings.backup(path)
+    backup = settings.backup(path) if path.exists() else None
     for event, matcher in HOOKS.items():
         settings.unregister_hook(data, event, SCRIPT_PATH)
         if action == "enable":
             settings.register_hook(data, event, matcher, HOOK_COMMAND, SCRIPT_PATH)
     settings.atomic_write(data, path)
-    print(f"Codex writing guard {action}d in {path}")
+    verb = "added to" if action == "enable" else "removed from"
+    print(f"Hooks {verb} {path}" + (f" (backup: {backup})" if backup else ""))
     if action == "enable":
         print(
             "Open /hooks in Codex and review/trust the new definitions. Existing hook trust is unchanged."
