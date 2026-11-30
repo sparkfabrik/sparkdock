@@ -21,18 +21,35 @@ except ImportError:  # Python < 3.11
     tomllib = None
 
 MARKER = "# managed by sparkdock agent-kubeconfig"
+EXIT_CONFLICT = 3
 HEADER = "[shell_environment_policy.set]"
 HEADER_RE = re.compile(r"^\s*\[\s*shell_environment_policy\s*\.\s*set\s*\]\s*(#.*)?$")
 INLINE_RE = re.compile(r"^\s*shell_environment_policy\s*(=|\.\s*set\s*=)")
 
 
 def config_path():
-    return Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
+    """The Codex config; a symlink (for example into dotfiles) is followed."""
+    home = os.environ.get("CODEX_HOME") or Path.home() / ".codex"
+    return (Path(home) / "config.toml").resolve()
 
 
 def kube_dir():
-    state = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
-    return Path(state) / "agents" / "kube"
+    # Fixed under HOME, ignoring XDG_STATE_HOME: provisioning runs without the
+    # user's environment, and Claude Code's managed hook uses the same path.
+    return Path.home() / ".local" / "state" / "agents" / "kube"
+
+
+def read(path):
+    """The file text with its own line endings, and the line ending to reuse."""
+    if not path.exists():
+        return "", "\n"
+    with open(path, newline="") as stream:
+        text = stream.read()
+    return text, "\r\n" if "\r\n" in text else "\n"
+
+
+def ours(line):
+    return MARKER in line and not HEADER_RE.match(line)
 
 
 def kubeconfig():
@@ -65,13 +82,16 @@ def conflict(text, data):
 
 
 def without_key(data):
-    """data with our KUBECONFIG removed, to compare before and after a change."""
+    """data without KUBECONFIG or empty policy tables, to compare a change."""
     data = copy.deepcopy(data)
-    values = data.get("shell_environment_policy", {}).get("set", {})
-    values.pop("KUBECONFIG", None)
-    if not values and "set" in data.get("shell_environment_policy", {}):
-        del data["shell_environment_policy"]["set"]
-        if not data["shell_environment_policy"]:
+    policy = data.get("shell_environment_policy")
+    if isinstance(policy, dict):
+        values = policy.get("set")
+        if isinstance(values, dict):
+            values.pop("KUBECONFIG", None)
+            if not values:
+                del policy["set"]
+        if not policy:
             del data["shell_environment_policy"]
     return data
 
@@ -82,12 +102,14 @@ def write(path, text):
     if path.exists():
         mode = path.stat().st_mode & 0o777
         backup = path.with_name(path.name + ".bak.agent-kubeconfig")
-        backup.write_bytes(path.read_bytes())
-        os.chmod(backup, mode)
+        backup.unlink(missing_ok=True)
+        fd = os.open(backup, os.O_CREAT | os.O_EXCL | os.O_WRONLY, mode)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(path.read_bytes())
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".config.toml.")
     try:
-        with os.fdopen(fd, "w") as stream:
+        with os.fdopen(fd, "w", newline="") as stream:
             stream.write(text)
         os.chmod(tmp, mode)
         os.replace(tmp, path)
@@ -108,25 +130,27 @@ def ensure_dir():
 def enable():
     ensure_dir()
     path = config_path()
-    text = path.read_text() if path.exists() else ""
+    text, eol = read(path)
     data = parse(text)
     if current(data) == kubeconfig():
         print(f"Agent kubeconfig already enabled in {path}")
         return 0
-    reason = conflict(text, data)
+    # A line we wrote earlier with another path is ours to replace.
+    lines = [x for x in text.splitlines() if not ours(x)]
+    base = eol.join(lines) + eol if lines else ""
+    reason = conflict(base, parse(base))
     if reason:
         print(
             f"{path} {reason}. Remove that setting, or set KUBECONFIG to {kubeconfig()} by hand."
         )
-        return 1
+        return EXIT_CONFLICT
     line = f"KUBECONFIG = {json.dumps(kubeconfig())} {MARKER}"
-    lines = text.splitlines()
     header = next((i for i, x in enumerate(lines) if HEADER_RE.match(x)), None)
     if header is None:
-        lines += ([""] if text.strip() else []) + [f"{HEADER} {MARKER}", line]
+        lines += ([""] if base.strip() else []) + [f"{HEADER} {MARKER}", line]
     else:
         lines.insert(header + 1, line)
-    new = "\n".join(lines) + "\n"
+    new = eol.join(lines) + eol
     if (
         without_key(parse(new)) != without_key(data)
         or current(parse(new)) != kubeconfig()
@@ -140,14 +164,12 @@ def enable():
 
 def disable():
     path = config_path()
-    if not path.exists() or MARKER not in path.read_text():
+    text, eol = read(path)
+    if MARKER not in text:
         print(f"Agent kubeconfig not configured by sparkdock in {path}.")
         return 0
-    text = path.read_text()
     data = parse(text)
-    lines = [
-        x for x in text.splitlines() if not (MARKER in x and not HEADER_RE.match(x))
-    ]
+    lines = [x for x in text.splitlines() if not ours(x)]
     for i, line in enumerate(lines):
         # Drop our header only when no key follows it before the next table.
         nxt = next(
@@ -161,10 +183,10 @@ def disable():
         ):
             del lines[i]
             break
-    new = (
-        ("\n".join(lines).rstrip("\n") + "\n") if any(x.strip() for x in lines) else ""
-    )
-    if parse(new) != without_key(data):
+    while lines and not lines[-1].strip():
+        lines.pop()
+    new = eol.join(lines) + eol if lines else ""
+    if without_key(parse(new)) != without_key(data) or current(parse(new)) is not None:
         raise ValueError("the edited config does not match the expected change")
     backup = write(path, new)
     print(f"KUBECONFIG removed from {path} (backup: {backup})")
@@ -182,7 +204,7 @@ def info():
     if not path.exists():
         print(f"Codex: disabled ({path} missing)")
         return 0
-    text = path.read_text()
+    text, _ = read(path)
     data = parse(text)
     if current(data) == kubeconfig():
         print(f"Codex: enabled in {path}")

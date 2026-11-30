@@ -1,5 +1,7 @@
 """Machinery shared by every guard: discovery, running, status and output."""
 
+from __future__ import annotations
+
 import importlib
 import pkgutil
 import subprocess
@@ -125,6 +127,9 @@ def info():
 
 
 def main(argv):
+    if sys.version_info < (3, 11):
+        print("sf-harness-guards needs Python 3.11 or later.", file=sys.stderr)
+        return 1
     action = argv[1] if len(argv) > 1 else "install"
     actions = {"install": install, "uninstall": uninstall, "info": info}
     if action not in actions or len(argv) > 2:

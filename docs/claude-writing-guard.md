@@ -86,6 +86,6 @@ Run `just test-python` for classifier, runtime, installer and lifecycle tests. L
 
 ## Agent kubeconfig
 
-Codex shells get `KUBECONFIG=~/.local/state/agents/kube/config` (or `$XDG_STATE_HOME/agents/kube/config`) through `shell_environment_policy.set` in `$CODEX_HOME/config.toml`, so `gcloud container clusters get-credentials` and `kubectl config` write there instead of `~/.kube/config`. Claude Code gets the same value from the SparkFabrik managed settings.
+Codex shells get `KUBECONFIG=~/.local/state/agents/kube/config` through `shell_environment_policy.set` in `$CODEX_HOME/config.toml`, so `gcloud container clusters get-credentials` and `kubectl config` write there instead of `~/.kube/config`. Claude Code gets the same value from the SparkFabrik managed settings.
 
 The installer adds one marked line, and `uninstall` removes only that line. It refuses a config that already sets `KUBECONFIG` or writes `shell_environment_policy` inline, and a symlinked or foreign-owned state directory. The Ansible tag is `agent-kubeconfig`.

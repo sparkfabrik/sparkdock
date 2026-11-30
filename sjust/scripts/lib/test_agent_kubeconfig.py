@@ -17,13 +17,13 @@ class AgentKubeconfigTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.config = self.root / "codex" / "config.toml"
-        self.state = self.root / "state"
+        self.state = self.root / "home" / ".local" / "state"
         self.kubeconfig = str(self.state / "agents" / "kube" / "config")
         self.env = dict(
             os.environ,
             HOME=str(self.root / "home"),
             CODEX_HOME=str(self.config.parent),
-            XDG_STATE_HOME=str(self.state),
+            XDG_STATE_HOME=str(self.root / "ignored"),
         )
 
     def run_script(self, action):
@@ -88,7 +88,7 @@ class AgentKubeconfigTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.write_config(text)
                 result = self.run_script("enable")
-                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.returncode, 3)
                 self.assertIn("Remove that setting", result.stdout)
                 self.assertEqual(self.config.read_text(), text)
                 self.assertIn("conflict", self.run_script("info").stdout)
@@ -124,6 +124,51 @@ class AgentKubeconfigTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("not a symlink", result.stderr)
         self.assertFalse(self.config.exists())
+
+    def test_symlinked_config_is_edited_in_place(self):
+        target = self.root / "dotfiles" / "config.toml"
+        target.parent.mkdir()
+        target.write_text('model = "gpt"\n')
+        self.config.parent.mkdir(parents=True)
+        self.config.symlink_to(target)
+        self.assertEqual(self.run_script("enable").returncode, 0)
+        self.assertTrue(self.config.is_symlink())
+        self.assertIn(self.kubeconfig, target.read_text())
+        self.assertEqual(self.run_script("disable").returncode, 0)
+        self.assertTrue(self.config.is_symlink())
+        self.assertEqual(target.read_text(), 'model = "gpt"\n')
+
+    def test_crlf_line_endings_are_kept(self):
+        original = 'model = "gpt"\r\n'
+        self.config.parent.mkdir(parents=True)
+        self.config.write_bytes(original.encode())
+        self.run_script("enable")
+        self.assertNotIn(b"\n", self.config.read_bytes().replace(b"\r\n", b""))
+        self.run_script("disable")
+        self.assertEqual(self.config.read_bytes(), original.encode())
+
+    def test_disable_after_enable_on_an_empty_user_set_table(self):
+        self.write_config("[shell_environment_policy.set]\n")
+        self.assertEqual(self.run_script("enable").returncode, 0)
+        result = self.run_script("disable")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.config.read_text(), "[shell_environment_policy.set]\n")
+
+    def test_enable_replaces_a_value_it_wrote_earlier(self):
+        self.write_config(
+            "[shell_environment_policy.set] # managed by sparkdock agent-kubeconfig\n"
+            'KUBECONFIG = "/old/path" # managed by sparkdock agent-kubeconfig\n'
+        )
+        self.assertEqual(self.run_script("enable").returncode, 0)
+        values = self.parsed()["shell_environment_policy"]["set"]
+        self.assertEqual(values, {"KUBECONFIG": self.kubeconfig})
+
+    def test_backup_is_never_wider_than_the_config(self):
+        self.write_config('model = "gpt"\n')
+        self.config.chmod(0o600)
+        self.run_script("enable")
+        backup = self.config.with_name("config.toml.bak.agent-kubeconfig")
+        self.assertEqual(backup.stat().st_mode & 0o777, 0o600)
 
 
 if __name__ == "__main__":

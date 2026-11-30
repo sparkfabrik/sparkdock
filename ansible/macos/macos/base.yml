@@ -1956,8 +1956,9 @@
           - "{{ dev_env_dir }}/sjust/scripts/agent-kubeconfig.py"
           - enable
       register: agent_kubeconfig_output
-      changed_when: "'already enabled' not in agent_kubeconfig_output.stdout"
-      failed_when: false
+      changed_when: "agent_kubeconfig_output.rc == 0 and 'already enabled' not in agent_kubeconfig_output.stdout"
+      # Exit 3 is a conflicting setting in the user's Codex config: report it, do not fail.
+      failed_when: agent_kubeconfig_output.rc not in [0, 3]
       become: false
 
     - name: Report a Codex kubeconfig conflict
@@ -1967,7 +1968,7 @@
         - ai-harness-sync
       debug:
         msg: "{{ agent_kubeconfig_output.stdout }}{{ agent_kubeconfig_output.stderr }} Run `sjust sf-harness-guards` after fixing it."
-      when: agent_kubeconfig_output.rc != 0
+      when: agent_kubeconfig_output.rc == 3
 
     - name: Explain the Codex hook trust step
       tags:
