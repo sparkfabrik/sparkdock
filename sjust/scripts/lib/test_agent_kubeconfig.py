@@ -242,6 +242,18 @@ class AgentKubeconfigTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("points to", result.stderr)
 
+    def test_allowlist_matching_follows_codex_rules(self):
+        cases = {
+            "include_only = []": 0,
+            'include_only = ["kube*"]': 0,
+            'include_only = ["KUBE?ONFIG"]': 0,
+            'include_only = ["KUBE[CQ]ONFIG"]': 3,
+        }
+        for line, code in cases.items():
+            with self.subTest(line=line):
+                self.write_config(f"[shell_environment_policy]\n{line}\n")
+                self.assertEqual(self.run_script("enable").returncode, code)
+
 
 if __name__ == "__main__":
     unittest.main()

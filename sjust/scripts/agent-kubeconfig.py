@@ -8,7 +8,6 @@ Claude Code gets the same value from the organization managed settings.
 """
 
 import copy
-import fnmatch
 import json
 import os
 import re
@@ -58,6 +57,14 @@ def kubeconfig():
     return str(kube_dir() / "config")
 
 
+def codex_match(pattern, name):
+    """Codex wildcard rules: case-insensitive, only * and ? are special."""
+    regex = "".join(
+        ".*" if c == "*" else "." if c == "?" else re.escape(c) for c in pattern
+    )
+    return re.fullmatch(regex, name, re.IGNORECASE) is not None
+
+
 def parse(text):
     return tomllib.loads(text)
 
@@ -81,8 +88,10 @@ def conflict(text, data):
         filters = policy.get("filters")
         if isinstance(filters, dict):
             include = [k for k, v in filters.items() if v == "include"] or None
-        if isinstance(include, list) and not any(
-            fnmatch.fnmatch("KUBECONFIG", str(p).upper()) for p in include
+        if (
+            isinstance(include, list)
+            and include
+            and not any(codex_match(str(p), "KUBECONFIG") for p in include)
         ):
             return "has an include allowlist that drops KUBECONFIG"
     has_set = isinstance(policy, dict) and "set" in policy
