@@ -8,9 +8,11 @@ Claude Code gets the same value from the organization managed settings.
 """
 
 import copy
+import fnmatch
 import json
 import os
 import re
+import stat
 import sys
 import tempfile
 from pathlib import Path
@@ -73,6 +75,14 @@ def conflict(text, data):
         return f"already sets KUBECONFIG to {json.dumps(value)}"
     lines = text.splitlines()
     policy = data.get("shell_environment_policy")
+    if isinstance(policy, dict):
+        include = policy.get("include_only")
+        if isinstance(include, list) and not any(
+            fnmatch.fnmatch("KUBECONFIG", str(p).upper()) for p in include
+        ):
+            return "has an include_only list that drops KUBECONFIG"
+        if "filters" in policy:
+            return "has shell_environment_policy filters that may drop KUBECONFIG"
     has_set = isinstance(policy, dict) and "set" in policy
     if any(INLINE_RE.match(line) for line in lines) or (
         has_set and not any(HEADER_RE.match(line) for line in lines)
@@ -121,10 +131,23 @@ def write(path, text):
 
 def ensure_dir():
     directory = kube_dir()
+    if ":" in str(directory):
+        raise ValueError(f"{directory} contains ':', which KUBECONFIG reads as a list")
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     if directory.is_symlink() or directory.stat().st_uid != os.getuid():
         raise ValueError(f"{directory} must be a directory owned by you, not a symlink")
     os.chmod(directory, 0o700)
+    config = directory / "config"
+    if os.path.lexists(config):
+        info = os.lstat(config)
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.getuid()
+            or info.st_nlink != 1
+        ):
+            raise ValueError(
+                f"{config} must be a regular file owned by you, not a link to another file"
+            )
 
 
 def enable():
@@ -132,7 +155,7 @@ def enable():
     path = config_path()
     text, eol = read(path)
     data = parse(text)
-    if current(data) == kubeconfig():
+    if current(data) == kubeconfig() and not conflict(text, data):
         print(f"Agent kubeconfig already enabled in {path}")
         return 0
     # A line we wrote earlier with another path is ours to replace.
@@ -165,7 +188,7 @@ def enable():
 def disable():
     path = config_path()
     text, eol = read(path)
-    if MARKER not in text:
+    if not any(ours(x) for x in text.splitlines()):
         print(f"Agent kubeconfig not configured by sparkdock in {path}.")
         return 0
     data = parse(text)
@@ -182,6 +205,10 @@ def disable():
             and (not nxt or nxt.lstrip().startswith("["))
         ):
             del lines[i]
+            break
+        if MARKER in line and HEADER_RE.match(line):
+            # The user added keys to our table: keep it, without our marker.
+            lines[i] = line.replace(MARKER, "").rstrip()
             break
     while lines and not lines[-1].strip():
         lines.pop()
@@ -206,10 +233,10 @@ def info():
         return 0
     text, _ = read(path)
     data = parse(text)
-    if current(data) == kubeconfig():
+    reason = conflict(text, data)
+    if current(data) == kubeconfig() and not reason:
         print(f"Codex: enabled in {path}")
     else:
-        reason = conflict(text, data)
         print(
             f"Codex: conflict, {path} {reason}"
             if reason

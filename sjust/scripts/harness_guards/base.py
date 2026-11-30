@@ -116,14 +116,17 @@ def uninstall():
 
 
 def info():
+    failed = False
     for guard in guards():
         print(guard.name)
         if guard.script is None:
             indent([guard.description, guard.managed_by.capitalize() + "."])
         else:
-            indent(guard.run("info")[1])
+            status, lines = guard.run("info")
+            failed |= status == "failed"
+            indent(lines)
         print()
-    return 0
+    return 1 if failed else 0
 
 
 def main(argv):

@@ -170,6 +170,37 @@ class AgentKubeconfigTest(unittest.TestCase):
         backup = self.config.with_name("config.toml.bak.agent-kubeconfig")
         self.assertEqual(backup.stat().st_mode & 0o777, 0o600)
 
+    def test_enable_refuses_a_hard_linked_agent_kubeconfig(self):
+        personal = self.root / "home" / ".kube" / "config"
+        personal.parent.mkdir(parents=True)
+        personal.write_text("apiVersion: v1\n")
+        agent = Path(self.kubeconfig)
+        agent.parent.mkdir(parents=True)
+        os.link(personal, agent)
+        result = self.run_script("enable")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("not a link to another file", result.stderr)
+
+    def test_include_only_must_keep_kubeconfig(self):
+        self.write_config('[shell_environment_policy]\ninclude_only = ["PATH"]\n')
+        result = self.run_script("enable")
+        self.assertEqual(result.returncode, 3)
+        self.assertIn("include_only", result.stdout)
+        self.write_config(
+            '[shell_environment_policy]\ninclude_only = ["PATH", "KUBE*"]\n'
+        )
+        self.assertEqual(self.run_script("enable").returncode, 0)
+
+    def test_second_uninstall_keeps_the_backup(self):
+        self.run_script("enable")
+        self.config.write_text(self.config.read_text() + 'FOO = "bar"\n')
+        self.run_script("disable")
+        backup = self.config.with_name("config.toml.bak.agent-kubeconfig")
+        saved = backup.read_text()
+        self.assertNotIn("agent-kubeconfig", self.config.read_text())
+        self.assertIn("not configured by sparkdock", self.run_script("disable").stdout)
+        self.assertEqual(backup.read_text(), saved)
+
 
 if __name__ == "__main__":
     unittest.main()
