@@ -254,6 +254,23 @@ class AgentKubeconfigTest(unittest.TestCase):
                 self.write_config(f"[shell_environment_policy]\n{line}\n")
                 self.assertEqual(self.run_script("enable").returncode, code)
 
+    def test_profiles_that_drop_kubeconfig_are_conflicts(self):
+        self.write_config(
+            '[profiles.ops.shell_environment_policy]\ninclude_only = ["PATH"]\n'
+        )
+        result = self.run_script("enable")
+        self.assertEqual(result.returncode, 3)
+        self.assertIn("profile ops", result.stdout)
+        self.write_config('model = "gpt"\n')
+        (self.config.parent / "ops.config.toml").write_text(
+            '[shell_environment_policy]\ninclude_only = ["HOME"]\n'
+        )
+        result = self.run_script("enable")
+        self.assertEqual(result.returncode, 3)
+        self.assertIn("ops.config.toml", result.stdout)
+        (self.config.parent / "ops.config.toml").write_text('model = "x"\n')
+        self.assertEqual(self.run_script("enable").returncode, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

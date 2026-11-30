@@ -23,15 +23,19 @@ except ImportError:  # Python < 3.11
 
 MARKER = "# managed by sparkdock agent-kubeconfig"
 EXIT_CONFLICT = 3
+EXIT_UNSUPPORTED = 4
 HEADER = "[shell_environment_policy.set]"
 HEADER_RE = re.compile(r"^\s*\[\s*shell_environment_policy\s*\.\s*set\s*\]\s*(#.*)?$")
 INLINE_RE = re.compile(r"^\s*shell_environment_policy\s*(=|\.\s*set\s*=)")
 
 
+def codex_home():
+    return Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+
+
 def config_path():
     """The Codex config; a symlink (for example into dotfiles) is followed."""
-    home = os.environ.get("CODEX_HOME") or Path.home() / ".codex"
-    return (Path(home) / "config.toml").resolve()
+    return (codex_home() / "config.toml").resolve()
 
 
 def kube_dir():
@@ -75,25 +79,48 @@ def current(data):
     return values.get("KUBECONFIG") if isinstance(values, dict) else None
 
 
+def drops_kubeconfig(policy):
+    """Why this policy loses our KUBECONFIG, or None."""
+    if not isinstance(policy, dict):
+        return None
+    values = policy.get("set")
+    value = values.get("KUBECONFIG") if isinstance(values, dict) else None
+    if value is not None and value != kubeconfig():
+        return f"sets KUBECONFIG to {json.dumps(value)}"
+    # Codex applies set after exclusions; only an include allowlist drops it.
+    include = policy.get("include_only")
+    filters = policy.get("filters")
+    if isinstance(filters, dict):
+        include = [k for k, v in filters.items() if v == "include"] or None
+    if (
+        isinstance(include, list)
+        and include
+        and not any(codex_match(str(p), "KUBECONFIG") for p in include)
+    ):
+        return "has an include allowlist that drops KUBECONFIG"
+    return None
+
+
+def profiles(data):
+    """Named Codex profiles: [profiles.<name>] tables and <name>.config.toml files."""
+    for name, profile in (data.get("profiles") or {}).items():
+        if isinstance(profile, dict):
+            yield f"profile {name}", profile.get("shell_environment_policy")
+    for path in sorted(codex_home().glob("*.config.toml")):
+        yield str(path), parse(read(path)[0]).get("shell_environment_policy")
+
+
 def conflict(text, data):
     """Why the key cannot be added safely, or None."""
-    value = current(data)
-    if value is not None and value != kubeconfig():
-        return f"already sets KUBECONFIG to {json.dumps(value)}"
+    reason = drops_kubeconfig(data.get("shell_environment_policy"))
+    if reason:
+        return "already " + reason if reason.startswith("sets") else reason
+    for label, policy in profiles(data):
+        reason = drops_kubeconfig(policy)
+        if reason:
+            return f"has {label}, which {reason}"
     lines = text.splitlines()
     policy = data.get("shell_environment_policy")
-    if isinstance(policy, dict):
-        # Codex applies set after exclusions; only an include allowlist drops it.
-        include = policy.get("include_only")
-        filters = policy.get("filters")
-        if isinstance(filters, dict):
-            include = [k for k, v in filters.items() if v == "include"] or None
-        if (
-            isinstance(include, list)
-            and include
-            and not any(codex_match(str(p), "KUBECONFIG") for p in include)
-        ):
-            return "has an include allowlist that drops KUBECONFIG"
     has_set = isinstance(policy, dict) and "set" in policy
     if any(INLINE_RE.match(line) for line in lines) or (
         has_set and not any(HEADER_RE.match(line) for line in lines)
@@ -282,7 +309,7 @@ def main():
         return 2
     if tomllib is None:
         print("Agent kubeconfig: Python 3.11 or later is required.", file=sys.stderr)
-        return 1
+        return EXIT_UNSUPPORTED
     try:
         return actions[action]()
     except (OSError, ValueError, tomllib.TOMLDecodeError) as error:
