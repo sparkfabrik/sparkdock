@@ -245,12 +245,15 @@ class CodexGuardTest(CodexFixture):
         self.assertEqual(path.read_text(), "broken")
 
     def test_shared_installer_reports_partial_changes(self):
-        script = SCRIPT.with_name("agent-writing-guard.py")
-        env = self.env | {"CLAUDE_CONFIG_DIR": str(self.root / "claude")}
+        script = SCRIPT.with_name("harness-guards.py")
+        env = self.env | {
+            "CLAUDE_CONFIG_DIR": str(self.root / "claude"),
+            "XDG_STATE_HOME": str(self.root / "state"),
+        }
 
         def enable():
             result = subprocess.run(
-                [sys.executable, str(script), "enable"],
+                [sys.executable, str(script), "install"],
                 env=env,
                 text=True,
                 capture_output=True,
@@ -259,14 +262,16 @@ class CodexGuardTest(CodexFixture):
             self.assertEqual(result.returncode, 0, result.stderr)
             return result.stdout
 
-        self.assertNotIn("already enabled", enable())
-        self.assertIn("already enabled", enable())
+        self.assertIn("Codex writing guard                installed", enable())
+        self.assertIn("Nothing changed.", enable())
         path = self.config / "hooks.json"
         data = json.loads(path.read_text())
         data["hooks"].pop("PostToolUse")
         path.write_text(json.dumps(data))
-        self.assertNotIn("already enabled", enable())
-        self.assertIn("already enabled", enable())
+        output = enable()
+        self.assertIn("Codex writing guard                installed", output)
+        self.assertIn("Claude Code writing guard          already installed", output)
+        self.assertIn("Nothing changed.", enable())
 
 
 class CodexReferenceTest(CodexFixture):

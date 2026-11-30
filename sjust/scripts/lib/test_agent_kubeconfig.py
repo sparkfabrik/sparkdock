@@ -1,0 +1,130 @@
+"""agent-kubeconfig.py: Codex config edits that point KUBECONFIG at the agent file."""
+
+import os
+import subprocess
+import sys
+import tempfile
+import tomllib
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parent.parent / "agent-kubeconfig.py"
+
+
+class AgentKubeconfigTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.config = self.root / "codex" / "config.toml"
+        self.state = self.root / "state"
+        self.kubeconfig = str(self.state / "agents" / "kube" / "config")
+        self.env = dict(
+            os.environ,
+            HOME=str(self.root / "home"),
+            CODEX_HOME=str(self.config.parent),
+            XDG_STATE_HOME=str(self.state),
+        )
+
+    def run_script(self, action):
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), action],
+            env=self.env,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+
+    def write_config(self, text):
+        self.config.parent.mkdir(parents=True, exist_ok=True)
+        self.config.write_text(text)
+
+    def parsed(self):
+        return tomllib.loads(self.config.read_text())
+
+    def test_enable_creates_config_and_private_directory(self):
+        result = self.run_script("enable")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            self.parsed()["shell_environment_policy"]["set"]["KUBECONFIG"],
+            self.kubeconfig,
+        )
+        mode = (self.state / "agents" / "kube").stat().st_mode & 0o777
+        self.assertEqual(mode, 0o700)
+
+    def test_enable_keeps_other_settings_and_is_idempotent(self):
+        self.write_config(
+            'model = "gpt"\n\n[shell_environment_policy]\ninherit = "all"\n\n[tui]\ntheme = "x"\n'
+        )
+        self.assertEqual(self.run_script("enable").returncode, 0)
+        first = self.config.read_text()
+        second = self.run_script("enable")
+        self.assertIn("already enabled", second.stdout)
+        self.assertEqual(self.config.read_text(), first)
+        data = self.parsed()
+        self.assertEqual(data["model"], "gpt")
+        self.assertEqual(data["tui"]["theme"], "x")
+        self.assertEqual(data["shell_environment_policy"]["inherit"], "all")
+        self.assertEqual(
+            data["shell_environment_policy"]["set"]["KUBECONFIG"], self.kubeconfig
+        )
+
+    def test_enable_adds_key_to_an_existing_set_table(self):
+        self.write_config(
+            '[shell_environment_policy.set]\nFOO = "bar"\n\n[tui]\ntheme = "x"\n'
+        )
+        self.assertEqual(self.run_script("enable").returncode, 0)
+        values = self.parsed()["shell_environment_policy"]["set"]
+        self.assertEqual(values, {"FOO": "bar", "KUBECONFIG": self.kubeconfig})
+        self.assertEqual(self.parsed()["tui"]["theme"], "x")
+
+    def test_enable_refuses_conflicts_without_writing(self):
+        cases = [
+            '[shell_environment_policy.set]\nKUBECONFIG = "/elsewhere"\n',
+            'shell_environment_policy = { inherit = "all" }\n',
+            '[shell_environment_policy]\nset = { FOO = "bar" }\n',
+        ]
+        for text in cases:
+            with self.subTest(text=text):
+                self.write_config(text)
+                result = self.run_script("enable")
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("Remove that setting", result.stdout)
+                self.assertEqual(self.config.read_text(), text)
+                self.assertIn("conflict", self.run_script("info").stdout)
+
+    def test_disable_removes_only_what_enable_added(self):
+        original = 'model = "gpt"\n'
+        self.write_config(original)
+        self.run_script("enable")
+        self.assertEqual(self.run_script("disable").returncode, 0)
+        self.assertEqual(self.parsed(), {"model": "gpt"})
+        self.assertNotIn("agent-kubeconfig", self.config.read_text())
+
+    def test_disable_keeps_keys_added_to_our_table_later(self):
+        self.run_script("enable")
+        self.config.write_text(self.config.read_text() + 'FOO = "bar"\n')
+        self.assertEqual(self.run_script("disable").returncode, 0)
+        self.assertEqual(
+            self.parsed(), {"shell_environment_policy": {"set": {"FOO": "bar"}}}
+        )
+
+    def test_disable_leaves_a_hand_set_value_alone(self):
+        text = f'[shell_environment_policy.set]\nKUBECONFIG = "{self.kubeconfig}"\n'
+        self.write_config(text)
+        self.assertIn("not configured by sparkdock", self.run_script("disable").stdout)
+        self.assertEqual(self.config.read_text(), text)
+
+    def test_enable_refuses_a_symlinked_directory(self):
+        target = self.root / "elsewhere"
+        target.mkdir()
+        (self.state / "agents").mkdir(parents=True)
+        (self.state / "agents" / "kube").symlink_to(target)
+        result = self.run_script("enable")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("not a symlink", result.stderr)
+        self.assertFalse(self.config.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

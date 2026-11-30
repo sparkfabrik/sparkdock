@@ -1945,6 +1945,30 @@
       changed_when: "'already enabled' not in codex_guard_output.stdout"
       become: false
 
+    - name: Point Codex shells at the agent-only kubeconfig
+      tags:
+        - agent-kubeconfig
+        - ai-harness
+        - ai-harness-sync
+      command:
+        argv:
+          - python3
+          - "{{ dev_env_dir }}/sjust/scripts/agent-kubeconfig.py"
+          - enable
+      register: agent_kubeconfig_output
+      changed_when: "'already enabled' not in agent_kubeconfig_output.stdout"
+      failed_when: false
+      become: false
+
+    - name: Report a Codex kubeconfig conflict
+      tags:
+        - agent-kubeconfig
+        - ai-harness
+        - ai-harness-sync
+      debug:
+        msg: "{{ agent_kubeconfig_output.stdout }}{{ agent_kubeconfig_output.stderr }} Run `sjust sf-harness-guards` after fixing it."
+      when: agent_kubeconfig_output.rc != 0
+
     - name: Explain the Codex hook trust step
       tags:
         - codex-writing-guard
