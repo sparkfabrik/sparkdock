@@ -187,7 +187,7 @@ class AgentKubeconfigTest(unittest.TestCase):
         self.write_config('[shell_environment_policy]\ninclude_only = ["PATH"]\n')
         result = self.run_script("enable")
         self.assertEqual(result.returncode, 3)
-        self.assertIn("include_only", result.stdout)
+        self.assertIn("include allowlist", result.stdout)
         self.write_config(
             '[shell_environment_policy]\ninclude_only = ["PATH", "KUBE*"]\n'
         )
@@ -224,6 +224,23 @@ class AgentKubeconfigTest(unittest.TestCase):
             self.parsed()["shell_environment_policy"]["set"]["KUBECONFIG"],
             self.kubeconfig,
         )
+
+    def test_filters_conflict_only_on_an_include_allowlist(self):
+        self.write_config('[shell_environment_policy.filters]\n"AWS_*" = "exclude"\n')
+        self.assertEqual(self.run_script("enable").returncode, 0)
+        self.write_config('[shell_environment_policy.filters]\nPATH = "include"\n')
+        self.assertEqual(self.run_script("enable").returncode, 3)
+
+    def test_enable_refuses_a_personal_kubeconfig_linked_to_the_agent_file(self):
+        agent = Path(self.kubeconfig)
+        agent.parent.mkdir(parents=True)
+        agent.write_text("apiVersion: v1\n")
+        personal = self.root / "home" / ".kube"
+        personal.mkdir()
+        (personal / "config").symlink_to(agent)
+        result = self.run_script("enable")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("points to", result.stderr)
 
 
 if __name__ == "__main__":

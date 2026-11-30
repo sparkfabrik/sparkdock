@@ -76,13 +76,15 @@ def conflict(text, data):
     lines = text.splitlines()
     policy = data.get("shell_environment_policy")
     if isinstance(policy, dict):
+        # Codex applies set after exclusions; only an include allowlist drops it.
         include = policy.get("include_only")
+        filters = policy.get("filters")
+        if isinstance(filters, dict):
+            include = [k for k, v in filters.items() if v == "include"] or None
         if isinstance(include, list) and not any(
             fnmatch.fnmatch("KUBECONFIG", str(p).upper()) for p in include
         ):
-            return "has an include_only list that drops KUBECONFIG"
-        if "filters" in policy:
-            return "has shell_environment_policy filters that may drop KUBECONFIG"
+            return "has an include allowlist that drops KUBECONFIG"
     has_set = isinstance(policy, dict) and "set" in policy
     if any(INLINE_RE.match(line) for line in lines) or (
         has_set and not any(HEADER_RE.match(line) for line in lines)
@@ -144,6 +146,8 @@ def check_paths(directory):
     ):
         raise ValueError(f"{directory} must be a directory owned by you, not a symlink")
     config = directory / "config"
+    if os.path.realpath(config) == os.path.realpath(personal / "config"):
+        raise ValueError(f"{personal / 'config'} points to {config}")
     if os.path.lexists(config):
         info = os.lstat(config)
         if (
