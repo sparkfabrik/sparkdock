@@ -6,5 +6,5 @@ _harness_guards_py := clean(source_directory() / "../../..") / "sjust/scripts/ha
 
 # Install, remove or inspect the agent guards: writing guards for Claude Code and Codex, Codex agent kubeconfig.
 [group('ai-coding-harness')]
-sf-harness-guards action="install":
-    @python3 "{{_harness_guards_py}}" "{{action}}"
+sf-harness-guards $action="install":
+    @python3 "{{_harness_guards_py}}" "${action}"

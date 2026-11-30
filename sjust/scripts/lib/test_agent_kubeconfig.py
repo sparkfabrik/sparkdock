@@ -91,7 +91,9 @@ class AgentKubeconfigTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 3)
                 self.assertIn("Remove that setting", result.stdout)
                 self.assertEqual(self.config.read_text(), text)
-                self.assertIn("conflict", self.run_script("info").stdout)
+                info = self.run_script("info")
+                self.assertEqual(info.returncode, 3)
+                self.assertIn("conflict", info.stdout)
 
     def test_disable_removes_only_what_enable_added(self):
         original = 'model = "gpt"\n'
@@ -200,6 +202,28 @@ class AgentKubeconfigTest(unittest.TestCase):
         self.assertNotIn("agent-kubeconfig", self.config.read_text())
         self.assertIn("not configured by sparkdock", self.run_script("disable").stdout)
         self.assertEqual(backup.read_text(), saved)
+
+    def test_enable_refuses_an_agent_directory_that_is_kube(self):
+        personal = self.root / "home" / ".kube"
+        self.state.joinpath("agents").mkdir(parents=True)
+        self.state.joinpath("agents", "kube").mkdir()
+        personal.symlink_to(self.state / "agents" / "kube")
+        result = self.run_script("enable")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("same directory", result.stderr)
+        self.assertEqual(self.run_script("info").returncode, 3)
+
+    def test_non_ascii_home_gives_valid_toml(self):
+        self.env["HOME"] = str(self.root / "home-\U0001f600")
+        self.kubeconfig = str(
+            Path(self.env["HOME"]) / ".local" / "state" / "agents" / "kube" / "config"
+        )
+        result = self.run_script("enable")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            self.parsed()["shell_environment_policy"]["set"]["KUBECONFIG"],
+            self.kubeconfig,
+        )
 
 
 if __name__ == "__main__":

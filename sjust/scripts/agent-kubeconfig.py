@@ -129,14 +129,20 @@ def write(path, text):
     return backup
 
 
-def ensure_dir():
-    directory = kube_dir()
+def check_paths(directory):
+    """Raise ValueError when the agent kubeconfig path is unsafe to use."""
     if ":" in str(directory):
         raise ValueError(f"{directory} contains ':', which KUBECONFIG reads as a list")
-    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-    if directory.is_symlink() or directory.stat().st_uid != os.getuid():
+    personal = Path.home() / ".kube"
+    if directory.exists() and personal.exists():
+        if directory.resolve() == personal.resolve() or os.path.samefile(
+            directory, personal
+        ):
+            raise ValueError(f"{directory} is the same directory as {personal}")
+    if directory.is_symlink() or (
+        directory.exists() and directory.stat().st_uid != os.getuid()
+    ):
         raise ValueError(f"{directory} must be a directory owned by you, not a symlink")
-    os.chmod(directory, 0o700)
     config = directory / "config"
     if os.path.lexists(config):
         info = os.lstat(config)
@@ -148,6 +154,14 @@ def ensure_dir():
             raise ValueError(
                 f"{config} must be a regular file owned by you, not a link to another file"
             )
+
+
+def ensure_dir():
+    directory = kube_dir()
+    check_paths(directory)
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    check_paths(directory)
+    os.chmod(directory, 0o700)
 
 
 def enable():
@@ -167,7 +181,7 @@ def enable():
             f"{path} {reason}. Remove that setting, or set KUBECONFIG to {kubeconfig()} by hand."
         )
         return EXIT_CONFLICT
-    line = f"KUBECONFIG = {json.dumps(kubeconfig())} {MARKER}"
+    line = f"KUBECONFIG = {json.dumps(kubeconfig(), ensure_ascii=False)} {MARKER}"
     header = next((i for i, x in enumerate(lines) if HEADER_RE.match(x)), None)
     if header is None:
         lines += ([""] if base.strip() else []) + [f"{HEADER} {MARKER}", line]
@@ -224,6 +238,11 @@ def info():
     path = config_path()
     print(f"Agent kubeconfig: {kubeconfig()}")
     directory = kube_dir()
+    try:
+        check_paths(directory)
+    except ValueError as error:
+        print(f"Directory: unsafe, {error}")
+        return EXIT_CONFLICT
     state = (
         f"{directory.stat().st_mode & 0o777:04o}" if directory.is_dir() else "missing"
     )
@@ -234,14 +253,11 @@ def info():
     text, _ = read(path)
     data = parse(text)
     reason = conflict(text, data)
-    if current(data) == kubeconfig() and not reason:
-        print(f"Codex: enabled in {path}")
-    else:
-        print(
-            f"Codex: conflict, {path} {reason}"
-            if reason
-            else f"Codex: disabled in {path}"
-        )
+    if reason:
+        print(f"Codex: conflict, {path} {reason}")
+        return EXIT_CONFLICT
+    enabled = current(data) == kubeconfig()
+    print(f"Codex: {'enabled' if enabled else 'disabled'} in {path}")
     return 0
 
 
