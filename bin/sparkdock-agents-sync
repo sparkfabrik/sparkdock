@@ -570,11 +570,7 @@ print_category_skills() {
     fi
 
     local category_state="always"
-    local manifest_section="skills"
-    local key_prefix=""
     if [[ "${category}" != "system" ]]; then
-        manifest_section="${OPTIONAL_SKILLS_MANIFEST_SECTION}"
-        key_prefix="${category}/"
         category_state="disabled"
         local enabled_output
         enabled_output="$(list_enabled_skill_categories)"
@@ -583,11 +579,14 @@ print_category_skills() {
         fi
     fi
 
+    # Skill names are globally unique, so a skill counts as installed whichever
+    # category owns it in the manifest: one that moved upstream since the last
+    # sync is still installed under its old owner.
     declare -A installed=()
     local key
     while IFS= read -r key; do
-        [[ -n "${key}" ]] && installed["${key}"]=1
-    done <<< "$(manifest_list_keys "${manifest_section}")"
+        [[ -n "${key}" ]] && installed["${key#*/}"]=1
+    done <<< "$(manifest_list_keys "skills"; manifest_list_keys "${OPTIONAL_SKILLS_MANIFEST_SECTION}")"
     load_disabled_skill_names
 
     local skill_dir skill_name
@@ -607,7 +606,7 @@ print_category_skills() {
     local state
     for skill_name in "${skill_names[@]}"; do
         state="not installed"
-        if [[ -n "${installed[${key_prefix}${skill_name}]+_}" ]]; then
+        if [[ -n "${installed[${skill_name}]+_}" ]]; then
             state="enabled"
             skill_is_disabled "${skill_name}" && state="disabled"
         fi
@@ -1367,7 +1366,9 @@ main() {
 
     if [[ "${CATEGORY_ACTION}" == "list" ]]; then
         if [[ -n "${CATEGORY_NAME}" ]]; then
-            print_category_skills "${CATEGORY_NAME}" || exit $?
+            # Called as a plain command so set -e still applies inside it and a
+            # malformed configuration aborts instead of listing a wrong state.
+            print_category_skills "${CATEGORY_NAME}"
             exit 0
         fi
         print_skill_categories

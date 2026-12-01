@@ -176,6 +176,26 @@ class SkillCategoryIntegrationTest(unittest.TestCase):
         self.assertIn("Skills in system (always)", output)
         self.assertRegex(output, r"core\s+Required core skill\s+enabled")
 
+    def test_category_list_counts_a_moved_skill_as_installed(self) -> None:
+        self.run_sync()
+        self.git("mv", "skills/system/core", "skills/angular/core")
+        self.git("commit", "-m", "move core into angular")
+
+        output = self.plain(self.list_category("angular"))
+
+        self.assertRegex(output, r"core\s+Required core skill\s+enabled")
+
+    def test_category_list_fails_on_a_malformed_configuration(self) -> None:
+        self.run_sync()
+        config = self.home / ".config" / "sparkdock" / "harness.json"
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text('{"version": 1, "enabled_skill_categories": "angular"}\n')
+
+        result = self.list_category("angular", check=False)
+
+        self.assertNotEqual(0, result.returncode)
+        self.assertNotIn("Skills in angular", result.stdout)
+
     def test_category_list_rejects_an_unknown_category(self) -> None:
         self.run_sync()
 
