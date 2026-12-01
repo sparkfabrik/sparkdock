@@ -153,6 +153,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The Claude and Codex writing guards ask for one rewrite pass of a PR/MR description before it is published
 - The Claude writing guard asks for its references to be read in full, without offset or limit
 - Changed the Sparkdock OpenSpec profile to include the `update` workflow, so OpenSpec 2.1 keeps the `openspec-update-change` skill
 - Changed the OpenSpec section of `sf-harness-status` for OpenSpec 2.1: it no longer counts commands and shows Codex and OpenCode reading the skills from `~/.agents/skills`

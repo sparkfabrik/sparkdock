@@ -112,6 +112,12 @@ class GateHookTest(unittest.TestCase):
                 ).returncode,
                 0,
             )
+        # Reading a reference also marks the rewrite pass as done, so only the
+        # tests about the rewrite pass meet it.
+        path = self.state_path(session)
+        state = json.loads(path.read_text())
+        state["rewrite"] = True
+        path.write_text(json.dumps(state))
 
     def load(self, *names, session="s1", references=True):
         for name in names:
@@ -122,6 +128,34 @@ class GateHookTest(unittest.TestCase):
         # Most tests are about skills: reading the references keeps them out of the way.
         if references and "sf-writing-style" in names:
             self.read(session=session)
+
+    def test_description_write_asks_for_one_rewrite_per_turn(self):
+        self.load("gh", "sf-writing-style")
+        path = self.state_path()
+        state = json.loads(path.read_text())
+        state["rewrite"] = False
+        path.write_text(json.dumps(state))
+        self.assertEqual(
+            self.run_hook(self.bash("gh issue create --body x")).returncode, 0
+        )
+        # Edits that leave the body alone are never blocked.
+        for edit in ("gh pr edit 5 --add-label bug", "gh pr edit 5 --add-reviewer x"):
+            self.assertEqual(self.run_hook(self.bash(edit)).returncode, 0, edit)
+        pr = self.bash("gh pr create --body 'Add a filter.'")
+        r = self.run_hook(pr)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("rewrite the PR/MR description", r.stderr)
+        self.assertEqual(self.run_hook(pr).returncode, 0)
+        self.run_hook(
+            {
+                "hook_event_name": "UserPromptSubmit",
+                "session_id": "s1",
+                "cwd": str(self.project),
+            }
+        )
+        self.assertEqual(self.run_hook(pr).returncode, 2)
+        r = self.run_hook(self.bash("gh pr edit 5 --body 'New text.'"))
+        self.assertEqual(r.returncode, 0)
 
     def test_platform_and_writing_requirements(self):
         for cli in ("gh", "glab"):
