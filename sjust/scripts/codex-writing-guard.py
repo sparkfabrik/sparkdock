@@ -240,6 +240,9 @@ def process(payload, state):
             )
         )
         return 2, notices, []
+    rewrite = guard.rewrite_request(payload, state)
+    if rewrite:
+        return 2, notices + [rewrite], []
     return 0, notices, guard.reminder(required, state)
 
 

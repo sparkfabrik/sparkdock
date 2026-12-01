@@ -1,6 +1,6 @@
 # Claude and Codex writing guards
 
-The guards request writing guidance before supported publishing calls. They confirm skill loads, then attach one short publishing reminder per user turn. They never read, score or rewrite the text: a reminder is not a verdict on the body.
+The guards request writing guidance before supported publishing calls. They confirm skill loads, then attach one short publishing reminder per user turn. They never read, score or rewrite the text: a reminder is not a verdict on the body. Before the first PR/MR description write of each user turn, they also block once and ask for a rewrite pass, with a short checklist.
 
 ## Install and inspect
 

@@ -340,6 +340,9 @@ class CodexReferenceTest(CodexFixture):
         self.assertEqual(r.returncode, 2)
         self.assertIn(str(self.refs["pr-mr-descriptions"]), r.stderr)
         self.cat("pr-mr-descriptions")
+        r = self.run_hook(pr)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("rewrite the PR/MR description", r.stderr)
         self.assertEqual(self.run_hook(pr).returncode, 0)
 
     def test_unconfirmed_reference_stops_blocking_after_two_requests(self):

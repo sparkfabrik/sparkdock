@@ -237,6 +237,9 @@ def _process(payload, state):
             + ". Apply them to the prepared text, then retry this command."
         )
         return 2, notices, []
+    rewrite = guard.rewrite_request(payload, state)
+    if rewrite:
+        return 2, notices + [rewrite], []
     return 0, notices, guard.reminder(required, state)
 
 
