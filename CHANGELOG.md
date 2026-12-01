@@ -153,6 +153,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The Claude writing guard asks for its references to be read in full, without offset or limit
 - Changed the Sparkdock OpenSpec profile to include the `update` workflow, so OpenSpec 2.1 keeps the `openspec-update-change` skill
 - Changed the OpenSpec section of `sf-harness-status` for OpenSpec 2.1: it no longer counts commands and shows Codex and OpenCode reading the skills from `~/.agents/skills`
 - Changed the herdr agent skill into a router that detects the Herdr TUI or herdr-core (`hc`) and loads the matching manual, generated from `herdr --skill`, `hc --skill` and `herdr-app --skill` for each installed runtime, with a warning to rerun `sf-herdr-skill-install` when the Herdr app is installed without herdr-core; the skill is removed when no Herdr runtime is installed
