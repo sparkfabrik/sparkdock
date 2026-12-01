@@ -138,6 +138,9 @@ class GateHookTest(unittest.TestCase):
         self.assertEqual(
             self.run_hook(self.bash("gh issue create --body x")).returncode, 0
         )
+        # Edits that leave the body alone are never blocked.
+        for edit in ("gh pr edit 5 --add-label bug", "gh pr edit 5 --add-reviewer x"):
+            self.assertEqual(self.run_hook(self.bash(edit)).returncode, 0, edit)
         pr = self.bash("gh pr create --body 'Add a filter.'")
         r = self.run_hook(pr)
         self.assertEqual(r.returncode, 2)
@@ -151,6 +154,8 @@ class GateHookTest(unittest.TestCase):
             }
         )
         self.assertEqual(self.run_hook(pr).returncode, 2)
+        r = self.run_hook(self.bash("gh pr edit 5 --body 'New text.'"))
+        self.assertEqual(r.returncode, 0)
 
     def test_platform_and_writing_requirements(self):
         for cli in ("gh", "glab"):
