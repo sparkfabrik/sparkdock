@@ -14,6 +14,7 @@ sf-harness-sync $force="":
 
 # List, enable, or disable globally managed optional skill categories.
 # Examples: sf-harness-category list
+#           sf-harness-category list cloud
 #           sf-harness-category enable angular
 #           sf-harness-category disable angular --force
 [group('ai-coding-harness')]
@@ -25,7 +26,9 @@ sf-harness-category $action="list" $category="" $force="":
         -h|--help|help) action="help" ;;
     esac
     args=(category "${action}")
-    if [[ "${action}" != "list" && "${action}" != "help" ]]; then
+    if [[ "${action}" == "list" && -n "${category}" ]]; then
+        args+=("${category}")
+    elif [[ "${action}" != "list" && "${action}" != "help" ]]; then
         [[ -n "${category}" ]] || { echo "ERROR: category name is required for ${action}."; exit 2; }
         args+=("${category}")
     fi

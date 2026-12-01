@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SYNC_SCRIPT = REPO_ROOT / "bin" / "sparkdock-agents-sync"
@@ -99,11 +100,11 @@ class SkillCategoryIntegrationTest(unittest.TestCase):
             capture_output=True,
         )
 
-    def read_manifest(self) -> dict[str, object]:
+    def read_manifest(self) -> dict[str, Any]:
         manifest_path = self.home / ".cache" / "sparkdock" / "sf-skills-manifest.json"
         return json.loads(manifest_path.read_text())
 
-    def read_config(self) -> dict[str, object]:
+    def read_config(self) -> dict[str, Any]:
         config_path = self.home / ".config" / "sparkdock" / "harness.json"
         return json.loads(config_path.read_text())
 
@@ -126,6 +127,62 @@ class SkillCategoryIntegrationTest(unittest.TestCase):
         self.assertRegex(output, r"drupal\s+optional\s+disabled\s+1")
         self.assertRegex(output, r"system\s+required\s+always\s+1")
         self.assertIn("sf-harness-category enable <category>", output)
+
+    def list_category(
+        self, category: str, check: bool = True
+    ) -> subprocess.CompletedProcess[str]:
+        return self.run_sync("category", "list", category, check=check)
+
+    @staticmethod
+    def plain(result: subprocess.CompletedProcess[str]) -> str:
+        return ANSI_ESCAPE.sub("", result.stdout).replace("│", " ")
+
+    def test_category_list_shows_the_skills_of_a_disabled_category(self) -> None:
+        self.run_sync()
+
+        output = self.plain(self.list_category("angular"))
+
+        self.assertIn("Skills in angular (disabled)", output)
+        self.assertRegex(
+            output, r"angular-developer\s+Angular development\s+not installed"
+        )
+        self.assertRegex(
+            output, r"angular-new-app\s+Create Angular applications\s+not installed"
+        )
+        self.assertNotIn("drupal-development", output)
+        self.assertIn("sf-harness-category enable angular", output)
+        self.assertFalse(
+            (self.home / ".config" / "sparkdock" / "harness.json").exists()
+        )
+
+    def test_category_list_shows_installed_and_disabled_skills(self) -> None:
+        self.run_sync("category", "enable", "angular")
+        self.run_sync("skill", "disable", "angular-new-app")
+
+        output = self.plain(self.list_category("angular"))
+
+        self.assertIn("Skills in angular (enabled)", output)
+        self.assertRegex(output, r"angular-developer\s+Angular development\s+enabled")
+        self.assertRegex(
+            output, r"angular-new-app\s+Create Angular applications\s+disabled"
+        )
+        self.assertIn("sf-harness-skill disable <skill>", output)
+
+    def test_category_list_shows_system_skills(self) -> None:
+        self.run_sync()
+
+        output = self.plain(self.list_category("system"))
+
+        self.assertIn("Skills in system (always)", output)
+        self.assertRegex(output, r"core\s+Required core skill\s+enabled")
+
+    def test_category_list_rejects_an_unknown_category(self) -> None:
+        self.run_sync()
+
+        result = self.list_category("unknown", check=False)
+
+        self.assertEqual(2, result.returncode)
+        self.assertIn("Unknown skill category: unknown", result.stderr)
 
     def test_status_lists_unmanaged_skill_paths(self) -> None:
         self.run_sync()

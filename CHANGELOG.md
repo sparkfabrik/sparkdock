@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added `sjust sf-harness-category list <category>` (also `ajust` on Linux), which shows the skills of one category, with their descriptions and state, before you enable it
 - Codex shells now use an agent-only kubeconfig at `~/.local/state/agents/kube/config`, so agents no longer change `~/.kube/config`
 - Added `sf-harness-guards [install|uninstall|info]`, which manages the Claude Code and Codex writing guards and the Codex agent kubeconfig in one command
 - Update the Codex daemon when it falls behind the CLI.
@@ -257,6 +258,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fixed harness commands losing their warnings and errors after a spinner on a terminal, and printing `/dev/tty` errors when run without one
 - The Codex writing guard no longer tells Codex to read a file in parts when one command covers it
 - Provisioning removes the legacy `sparkfabrik-plugins` Claude Code marketplace, its `@sparkfabrik-plugins` plugins and their cache, which failed with `Repository not found` without access to the private repository; the plugins come from the claude.ai organization sync, and `drupal-migrate` is reinstalled from the `sf-agents-harness` marketplace
 - Fixed OpenSpec 1.x commands, prompts and skill copies staying in the home folder after the upgrade to OpenSpec 2.1: `sf-openspec-install-global` removes, for the tools it configures, only the files whose name and frontmatter match what OpenSpec 1.x generated
