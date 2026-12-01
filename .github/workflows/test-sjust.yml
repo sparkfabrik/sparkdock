@@ -79,6 +79,7 @@ jobs:
             bin/sparkdock-agents-sync \
             bin/sparkdock-agents-status
           just --justfile sjust/justfile --dry-run sf-harness-category list
+          just --justfile sjust/justfile --dry-run sf-harness-category list cloud
           just --justfile sjust/justfile --dry-run sf-harness-category
           just --justfile sjust/justfile --dry-run sf-harness-category enable angular
           just --justfile sjust/justfile --dry-run sf-harness-skill list

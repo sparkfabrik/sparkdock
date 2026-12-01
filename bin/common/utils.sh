@@ -32,7 +32,9 @@ run_with_spinner() {
     local status=0 saved_tty saved_traps
     # Local port of gum#1130, drop it once that ships. ICANON goes off with echo
     # or ghostty reads canonical-without-echo as a password prompt.
-    saved_tty="$(stty -g </dev/tty 2>/dev/null || :)"
+    # The group silences the error bash prints when /dev/tty cannot be opened
+    # (no controlling terminal), which a trailing 2>/dev/null does not cover.
+    saved_tty="$({ stty -g </dev/tty; } 2>/dev/null || :)"
     if [[ -n "${saved_tty}" ]]; then
         saved_traps="$(trap -p INT TERM)"
         # A signal restores the tty and the caller's own handlers, then re-raises,
@@ -57,7 +59,9 @@ run_with_spinner() {
 # the unread bytes reach the next reader, prompt included. See #620 and #623.
 drain_tty_input() {
     local tty_fd
-    exec {tty_fd}</dev/tty 2>/dev/null || return 0
+    # A bare `exec {fd}</dev/tty 2>/dev/null` would also send the shell's stderr
+    # to /dev/null for good. The group keeps that redirection temporary.
+    { exec {tty_fd}</dev/tty; } 2>/dev/null || return 0
     IFS= read -rs -t 0.1 -N 256 -u "${tty_fd}" _ || :
     exec {tty_fd}<&-
 }

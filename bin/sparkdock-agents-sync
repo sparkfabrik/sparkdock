@@ -533,6 +533,107 @@ print_skill_categories() {
     fi
 }
 
+# Print the short catalog description of each named skill as "name<TAB>text".
+# Missing catalog or entries print nothing for that skill.
+# Args: <skill_name>...
+catalog_skill_descriptions() {
+    local catalog_path="${CACHE_DIR}/config/catalog.json"
+    [[ -f "${catalog_path}" ]] || return 0
+    python3 -c "
+import json, sys
+try:
+    with open(sys.argv[1]) as f:
+        skills = json.load(f).get('skills', {})
+except Exception:
+    sys.exit(0)
+for name in sys.argv[2:]:
+    entry = skills.get(name)
+    if isinstance(entry, dict):
+        desc = ' '.join(str(entry.get('description', '')).split())
+        print(name + '\t' + desc)
+" "${catalog_path}" "$@" 2>/dev/null || true
+}
+
+# Show every skill of one category, whether or not the category is enabled, so
+# its content is visible before enabling it.
+# Args: <category>
+print_category_skills() {
+    local category="$1"
+
+    if ! validate_skill_category_name "${category}"; then
+        log_error "Invalid skill category name: ${category}"
+        return 2
+    fi
+    if ! category_has_skills "${category}"; then
+        log_error "Unknown skill category: ${category}"
+        return 2
+    fi
+
+    local category_state="always"
+    if [[ "${category}" != "system" ]]; then
+        category_state="disabled"
+        local enabled_output
+        enabled_output="$(list_enabled_skill_categories)"
+        if grep -Fqx -- "${category}" <<< "${enabled_output}"; then
+            category_state="enabled"
+        fi
+    fi
+
+    # Skill names are globally unique, so a skill counts as installed whichever
+    # category owns it in the manifest: one that moved upstream since the last
+    # sync is still installed under its old owner.
+    declare -A installed=()
+    local key
+    while IFS= read -r key; do
+        [[ -n "${key}" ]] && installed["${key#*/}"]=1
+    done <<< "$(manifest_list_keys "skills"; manifest_list_keys "${OPTIONAL_SKILLS_MANIFEST_SECTION}")"
+    load_disabled_skill_names
+
+    local skill_dir skill_name
+    local -a skill_names=()
+    for skill_dir in "${CACHE_DIR}/${SKILLS_ROOT_SUBDIR}/${category}"/*/; do
+        [[ -f "${skill_dir}/SKILL.md" ]] || continue
+        skill_names+=("$(basename "${skill_dir}")")
+    done
+
+    declare -A descriptions=()
+    local name description
+    while IFS=$'\t' read -r name description; do
+        [[ -n "${name}" ]] && descriptions["${name}"]="${description}"
+    done <<< "$(catalog_skill_descriptions "${skill_names[@]}")"
+
+    local skills_table="SKILL"$'\t'"DESCRIPTION"$'\t'"STATE"
+    local state
+    for skill_name in "${skill_names[@]}"; do
+        state="not installed"
+        if [[ -n "${installed[${skill_name}]+_}" ]]; then
+            state="enabled"
+            skill_is_disabled "${skill_name}" && state="disabled"
+        fi
+        skills_table+=$'\n'"${skill_name}"$'\t'"${descriptions[${skill_name}]:-}"$'\t'"${state}"
+    done
+
+    echo ""
+    local title="Skills in ${category} (${category_state})"
+    if [[ "${HAS_GUM}" = true ]]; then
+        gum style --bold --foreground 99 "${title}"
+    else
+        echo "${title}"
+    fi
+    render_category_table "${skills_table}"
+    echo ""
+    local tip_line
+    tip_line="Tip: $(get_harness_runner) sf-harness-skill disable <skill>"
+    if [[ "${category_state}" == "disabled" ]]; then
+        tip_line="Tip: $(get_harness_runner) sf-harness-category enable ${category}"
+    fi
+    if [[ "${HAS_GUM}" = true ]]; then
+        gum style --faint "${tip_line}"
+    else
+        echo "${tip_line}"
+    fi
+}
+
 apply_category_action() {
     local action="$1"
     local category="$2"
@@ -1143,7 +1244,7 @@ print_summary() {
 
 usage() {
     echo "Usage: ${SCRIPT_NAME} [--force]"
-    echo "       ${SCRIPT_NAME} category list"
+    echo "       ${SCRIPT_NAME} category list [name]"
     echo "       ${SCRIPT_NAME} category <enable|disable> <name> [--force]"
     echo "       ${SCRIPT_NAME} skill list"
     echo "       ${SCRIPT_NAME} skill <enable|disable> <name>"
@@ -1155,7 +1256,8 @@ usage() {
     echo ""
     echo "Options:"
     echo "  --force    Overwrite locally modified managed resources"
-    echo "  category   List, enable, or disable optional skill categories"
+    echo "  category   List, enable, or disable optional skill categories."
+    echo "             'category list <name>' shows the skills of one category"
     echo "  skill      List skills, or turn one off for this user. A disabled skill"
     echo "             stays installed and only loses its per-tool symlinks"
     echo "  -h, --help Show this help message"
@@ -1177,6 +1279,10 @@ main() {
                     [[ $# -gt 0 ]] && shift
                 elif [[ "${CATEGORY_ACTION}" == "list" ]]; then
                     shift
+                    if [[ $# -gt 0 && "$1" != -* ]]; then
+                        CATEGORY_NAME="$1"
+                        shift
+                    fi
                 elif [[ "${CATEGORY_ACTION}" == "help" || "${CATEGORY_ACTION}" == "-h" || "${CATEGORY_ACTION}" == "--help" ]]; then
                     usage
                     exit 0
@@ -1259,6 +1365,12 @@ main() {
     build_upstream_skill_index
 
     if [[ "${CATEGORY_ACTION}" == "list" ]]; then
+        if [[ -n "${CATEGORY_NAME}" ]]; then
+            # Called as a plain command so set -e still applies inside it and a
+            # malformed configuration aborts instead of listing a wrong state.
+            print_category_skills "${CATEGORY_NAME}"
+            exit 0
+        fi
         print_skill_categories
         exit 0
     fi
