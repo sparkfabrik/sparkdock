@@ -431,36 +431,47 @@ REWRITE = (
 )
 
 
-# Options that set a PR or MR body on gh pr edit and glab mr update.
-_BODY_OPTIONS = ("--body", "-b", "--body-file", "-F", "--description", "-d", "--fill")
-
-
-def _rewrites_description(payload):
-    """True when the call creates a PR or MR, or edits its body."""
+def _creates_pr(payload):
+    """True when the call creates a PR or MR. Edits of an existing one, such as a
+    line added after a new commit, keep the description already rewritten."""
     args = payload.get("tool_input", {})
     if payload.get("tool_name") != "Bash" or not isinstance(args.get("command"), str):
-        return True
+        return bool(
+            re.search(
+                r"create_(pull_request|merge_request)$",
+                str(payload.get("tool_name", "")).lower(),
+            )
+        )
     for words in _command_words(args["command"]):
         if Path(words[0]).name not in {"gh", "glab"} or not _describes_change(
             words[1:]
         ):
             continue
-        rest = [w for w in words[1:] if not w.startswith("-")]
-        if rest[:1] == ["api"] or rest[1:2] == ["create"]:
+        rest = list(words[1:])
+        while rest and rest[0].startswith("-"):
+            if rest.pop(0) in {"-R", "--repo", "--hostname", "--host"} and rest:
+                rest.pop(0)
+        if rest[1:2] == ["create"]:
             return True
-        if any(w == o or w.startswith(o + "=") for w in words for o in _BODY_OPTIONS):
-            return True
+        if rest[:1] == ["api"]:
+            endpoint = _api_endpoint(rest[1:]).rstrip("/")
+            if endpoint.endswith(("/pulls", "/merge_requests")):
+                return True
+            if endpoint.strip("/") == "graphql" and "createpullrequest" in (
+                args["command"].lower()
+            ):
+                return True
     return False
 
 
 def rewrite_request(payload, state):
-    """Ask once per user turn for a rewrite pass before a PR/MR description write.
+    """Ask once per user turn for a rewrite pass before a PR or MR is created.
     Like the references, it fails open: without a read reference, it is skipped."""
     if (
         state["rewrite"]
         or "pr-mr-descriptions" not in state["read"]
         or "pr-mr-descriptions" not in reference_requirements(payload)
-        or not _rewrites_description(payload)
+        or not _creates_pr(payload)
     ):
         return None
     state["rewrite"] = True

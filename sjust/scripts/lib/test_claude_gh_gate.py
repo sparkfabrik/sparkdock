@@ -129,8 +129,8 @@ class GateHookTest(unittest.TestCase):
         if references and "sf-writing-style" in names:
             self.read(session=session)
 
-    def test_description_write_asks_for_one_rewrite_per_turn(self):
-        self.load("gh", "sf-writing-style")
+    def test_pr_create_asks_for_one_rewrite_per_turn(self):
+        self.load("gh", "glab", "sf-writing-style")
         path = self.state_path()
         state = json.loads(path.read_text())
         state["rewrite"] = False
@@ -154,8 +154,22 @@ class GateHookTest(unittest.TestCase):
             }
         )
         self.assertEqual(self.run_hook(pr).returncode, 2)
-        r = self.run_hook(self.bash("gh pr edit 5 --body 'New text.'"))
-        self.assertEqual(r.returncode, 0)
+        self.run_hook(
+            {
+                "hook_event_name": "UserPromptSubmit",
+                "session_id": "s1",
+                "cwd": str(self.project),
+            }
+        )
+        # Description edits of an existing PR or MR never ask for the rewrite.
+        for edit in (
+            "gh pr edit 5 --body 'New text.'",
+            "glab mr update 967 --description 'New text.'",
+            "glab api -X PUT projects/:id/merge_requests/967 -f description=x",
+        ):
+            self.assertEqual(self.run_hook(self.bash(edit)).returncode, 0, edit)
+        api = self.bash("glab api -X POST projects/:id/merge_requests -f description=x")
+        self.assertEqual(self.run_hook(api).returncode, 2)
 
     def test_platform_and_writing_requirements(self):
         for cli in ("gh", "glab"):
