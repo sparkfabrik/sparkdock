@@ -436,7 +436,12 @@ def _creates_pr(payload):
     line added after a new commit, keep the description already rewritten."""
     args = payload.get("tool_input", {})
     if payload.get("tool_name") != "Bash" or not isinstance(args.get("command"), str):
-        return "create_" in str(payload.get("tool_name", "")).lower()
+        return bool(
+            re.search(
+                r"create_(pull_request|merge_request)$",
+                str(payload.get("tool_name", "")).lower(),
+            )
+        )
     for words in _command_words(args["command"]):
         if Path(words[0]).name not in {"gh", "glab"} or not _describes_change(
             words[1:]
