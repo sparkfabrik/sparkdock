@@ -153,6 +153,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The writing guards' rewrite checklist asks for the change in the lead, labeled context bullets and a separate validation line
 - The Claude and Codex writing guards ask for the rewrite pass only when a PR or MR is created, not when its description is edited later
 - The Claude and Codex writing guards ask for one rewrite pass of a PR/MR description before it is published
 - The Claude writing guard asks for its references to be read in full, without offset or limit
