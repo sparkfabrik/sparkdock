@@ -154,6 +154,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Changed the macOS version check of `install.macos`, `sparkdock` and the Ansible playbook to accept macOS 27.x as well as macOS Tahoe (26.x)
 - The Claude and Codex writing guards no longer require the `gh` or `glab` skill for read-only commands, only for calls that write text
 - The writing guards' rewrite checklist asks for the change in the lead, labeled context bullets and a separate validation line
 - The Claude and Codex writing guards ask for the rewrite pass only when a PR or MR is created, not when its description is edited later
@@ -264,6 +265,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fixed provisioning failing when a formula Sparkdock removes, such as `lima`, is required by another installed package such as `colima`: the formula is now kept with a warning naming the packages that need it
 - Fixed harness commands losing their warnings and errors after a spinner on a terminal, and printing `/dev/tty` errors when run without one
 - The Codex writing guard no longer tells Codex to read a file in parts when one command covers it
 - Provisioning removes the legacy `sparkfabrik-plugins` Claude Code marketplace, its `@sparkfabrik-plugins` plugins and their cache, which failed with `Repository not found` without access to the private repository; the plugins come from the claude.ai organization sync, and `drupal-migrate` is reinstalled from the `sf-agents-harness` marketplace
