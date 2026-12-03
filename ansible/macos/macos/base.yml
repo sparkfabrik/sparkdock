@@ -562,6 +562,21 @@
     - name: Install the NetBird desktop app
       tags: [cask, netbird]
       block:
+        # The tap tasks run under brew_packages; repeat them here so the
+        # netbird and cask tags work alone.
+        - name: Trust and add the NetBird tap
+          ansible.builtin.shell: |
+            set -uo pipefail
+            if brew commands | tr ' ' '\n' | grep -qx trust; then
+              brew trust --tap netbirdio/tap
+            fi
+            brew tap netbirdio/tap
+          args:
+            executable: /bin/bash
+          register: netbird_tap
+          changed_when: "'Tapped' in netbird_tap.stderr or 'Trusted tap' in netbird_tap.stdout"
+          become: false
+
         - name: Check for a NetBird .pkg install
           ansible.builtin.shell: |
             if pkgutil --pkgs | grep -qx 'io.netbird.client' || [ -d /Applications/NetBird.app ]; then
