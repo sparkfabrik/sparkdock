@@ -182,9 +182,24 @@ class GateHookTest(unittest.TestCase):
                 self.assertIn("sf-writing-style", r.stderr)
                 self.assertIn("task-specific references", r.stderr)
 
+    def test_writes_without_text_need_no_skill(self):
+        for command in (
+            "gh pr edit 1 --add-label bug",
+            "gh pr review 1 --approve",
+            "gh pr merge 1 --squash",
+            "glab mr update 1 --label x",
+        ):
+            r = self.run_hook(self.bash(command))
+            self.assertEqual((r.returncode, r.stderr), (0, ""), command)
+
     def test_read_only_needs_no_skill(self):
         for cli in ("gh", "glab"):
-            for command in (f"{cli} issue list", f"{cli} api projects", cli):
+            for command in (
+                f"{cli} issue list",
+                f"{cli} api projects",
+                cli,
+                f"{cli} api graphql -f query='query {{ viewer {{ login }} }}'",
+            ):
                 r = self.run_hook(self.bash(command, session=cli))
                 self.assertEqual((r.returncode, r.stderr), (0, ""), command)
 
@@ -447,11 +462,12 @@ class GateHookTest(unittest.TestCase):
         for index, command in enumerate(
             (
                 "gh -R owner/repo pr create",
-                "glab --repo owner/repo mr update",
+                "glab --repo owner/repo mr update 1 -d x",
                 "gh pr comment 1",
                 "glab issue note 1",
-                "gh pr review 1",
-                "gh release edit v1",
+                "gh pr review 1 -b x",
+                "gh pr merge 1 --body x",
+                "gh release edit v1 --notes x",
                 "gh api repos/o/r/issues -f title=test",
                 "glab api projects/1/issues --method POST -f description=test",
                 "gh api graphql -f query='mutation { test }'",
