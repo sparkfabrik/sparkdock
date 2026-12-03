@@ -423,13 +423,14 @@ def reference_requirements(payload):
 REWRITE = (
     "Writing guard: rewrite the PR/MR description once before publishing, as an "
     "editor who did not write it. Open with one sentence that names what the "
-    "change adds, removes or sets, and its effect. Put the context in short "
-    "bullets with a bold label, only those with a fact, such as what happens "
-    "today and what stays the same. Put the evidence on its own **Validation:** "
-    "line after the bullets. Cut file paths, function names and what the diff "
-    "already shows, never the change itself. Keep the confirmed reason, where to "
-    "look first, required actions and the preview. Then retry with the "
-    "rewritten text."
+    "change adds, removes or sets, and its effect. A small change stays that one "
+    "sentence. Otherwise put the context in short bullets with a bold label, at "
+    "most two sentences each, and add a bullet only for a fact, such as what "
+    "happens today or what stays the same. Put the evidence in its own "
+    "Validation line or section after the bullets. Cut file paths, function "
+    "names and what the diff already shows, never the change itself. Keep the "
+    "confirmed reason, where to look first, required actions and the preview. "
+    "Then retry with the rewritten text."
 )
 
 
