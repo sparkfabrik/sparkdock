@@ -52,7 +52,7 @@
       tags: always
       when:
         - not is_non_interactive
-        - ('all' in ansible_run_tags) or ('cask' in ansible_run_tags)
+        - ('all' in ansible_run_tags) or ('cask' in ansible_run_tags) or ('netbird' in ansible_run_tags)
       block:
         - name: Check the become password against sudo
           ansible.builtin.command: sudo -S -k -v
