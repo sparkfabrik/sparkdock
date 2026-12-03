@@ -153,6 +153,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The Claude and Codex writing guards no longer require the `gh` or `glab` skill for read-only commands, only for calls that write text
 - The Claude and Codex writing guards ask for the rewrite pass only when a PR or MR is created, not when its description is edited later
 - The Claude and Codex writing guards ask for one rewrite pass of a PR/MR description before it is published
 - The Claude writing guard asks for its references to be read in full, without offset or limit

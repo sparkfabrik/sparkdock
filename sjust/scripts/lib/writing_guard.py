@@ -276,10 +276,13 @@ def requirements(payload):
             return required
         for words in _command_words(command):
             cli = Path(words[0]).name
-            if cli in {"gh", "glab"} and shutil.which(words[0]) is not None:
-                required.add(cli)
-                if _writes_prose(words[1:]):
-                    required.add("sf-writing-style")
+            # Read-only calls need no skill: the guards gate only written text.
+            if (
+                cli in {"gh", "glab"}
+                and shutil.which(words[0]) is not None
+                and _writes_prose(words[1:])
+            ):
+                required.update({cli, "sf-writing-style"})
     elif isinstance(tool, str) and tool.startswith("mcp__"):
         parts = tool.split("__", 2)
         if len(parts) != 3:

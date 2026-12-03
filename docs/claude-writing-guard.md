@@ -17,7 +17,7 @@ Use `ajust` on Linux. Start a new Claude session after installation. In Codex, o
 
 Remove both registrations with `sjust sf-harness-guards uninstall`. Provisioning can reinstall them. For a persistent runtime opt-out, set an environment variable before starting the agent:
 
-- `SPARKDOCK_WRITING_GUARD=0`: skip writing guidance and reminders; retain CLI platform requirements.
+- `SPARKDOCK_WRITING_GUARD=0`: skip writing guidance and reminders; CLI writes still require the CLI skill.
 - `SPARKDOCK_GH_GATE=0`: skip the entire guard in either agent.
 
 Both accept `0`, `off`, `false` and `no`, ignoring case and whitespace. They do not prevent the agent from loading skills independently.
@@ -28,13 +28,12 @@ Ansible tags `claude-gh-gate` and `codex-writing-guard` install only the named a
 
 | Transport                                                                    | Requirement                      |
 | ---------------------------------------------------------------------------- | -------------------------------- |
-| Recognized `gh` / `glab` shell commands                                      | Corresponding CLI skill          |
 | CLI issue, PR/MR, comment, review and release authoring                      | CLI skill and `sf-writing-style` |
 | Explicit CLI API writes                                                      | CLI skill and `sf-writing-style` |
 | Supported Slack message sends, replies, updates and scheduling               | `sf-writing-style`               |
 | Supported GitHub/GitLab MCP issue, PR/MR, comment, review and release writes | `sf-writing-style`               |
 
-Connector reads do not require writing guidance. MCP coverage uses explicit operation names in `writing_guard.requirements`, including Claude Slack names and prefixed Codex app names. Unknown operations are not classified by guessing whether their arguments look like prose.
+Reads need no skill, through the CLI or a connector: the guards act only on calls that write text. MCP coverage uses explicit operation names in `writing_guard.requirements`, including Claude Slack names and prefixed Codex app names. Unknown operations are not classified by guessing whether their arguments look like prose.
 
 Shell coverage includes direct commands, absolute executable paths, simple chains, assignments, `env`, `command`, `rtk`, `rtk proxy` and `rtk-run`. API requests with fields or a non-GET/HEAD method conservatively count as writes.
 
