@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added the NetBird desktop app (`netbirdio/tap/netbird-ui`) and its CLI, upgraded on every run; a NetBird `.pkg` install is removed first and the peer keeps its login
 - Added `sjust sf-harness-category list <category>` (also `ajust` on Linux), which shows the skills of one category, with their descriptions and state, before you enable it
 - Codex shells now use an agent-only kubeconfig at `~/.local/state/agents/kube/config`, so agents no longer change `~/.kube/config`
 - Added `sf-harness-guards [install|uninstall|info]`, which manages the Claude Code and Codex writing guards and the Codex agent kubeconfig in one command

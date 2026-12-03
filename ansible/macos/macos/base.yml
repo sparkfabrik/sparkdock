@@ -52,7 +52,7 @@
       tags: always
       when:
         - not is_non_interactive
-        - ('all' in ansible_run_tags) or ('cask' in ansible_run_tags)
+        - ('all' in ansible_run_tags) or ('cask' in ansible_run_tags) or ('netbird' in ansible_run_tags)
       block:
         - name: Check the become password against sudo
           ansible.builtin.command: sudo -S -k -v
@@ -553,6 +553,79 @@
         state: absent
       become: false
       ignore_errors: true
+
+    # NetBird joins SparkFabrik Warp. The MDM profile pins its settings; sparkdock
+    # installs the desktop app from NetBird's tap and keeps it current, because a
+    # Homebrew install has no self-update. A .pkg install registers the same
+    # `netbird` system service and links its own binary into /usr/local/bin, so
+    # it is removed first. /etc/netbird stays, so the peer keeps its login.
+    - name: Install the NetBird desktop app
+      tags: [cask, netbird]
+      # The cask installer launches the GUI as root, which never returns on a
+      # headless runner. Skip the whole block, the .pkg removal included.
+      when: not is_non_interactive
+      block:
+        # The tap tasks run under brew_packages; repeat them here so the
+        # netbird and cask tags work alone.
+        - name: Trust and add the NetBird tap
+          ansible.builtin.shell: |
+            set -uo pipefail
+            if brew commands | tr ' ' '\n' | grep -qx trust; then
+              brew trust --tap netbirdio/tap
+            fi
+            brew tap netbirdio/tap
+          args:
+            executable: /bin/bash
+          register: netbird_tap
+          changed_when: "'Tapped' in netbird_tap.stderr or 'Trusted tap' in netbird_tap.stdout"
+          become: false
+
+        - name: Check for a NetBird .pkg install
+          ansible.builtin.shell: |
+            if pkgutil --pkgs | grep -qx 'io.netbird.client' || [ -d /Applications/NetBird.app ]; then
+              echo yes
+            else
+              echo no
+            fi
+          register: netbird_pkg
+          changed_when: false
+          become: false
+
+        - name: Remove the NetBird .pkg install
+          when: netbird_pkg.stdout == "yes"
+          ansible.builtin.shell: |
+            set -u
+            pkill -x netbird-ui || true
+            if [ -x /usr/local/bin/netbird ]; then
+              /usr/local/bin/netbird service stop || true
+              /usr/local/bin/netbird service uninstall || true
+            fi
+            rm -rf /Applications/NetBird.app
+            case "$(readlink /usr/local/bin/netbird 2>/dev/null)" in
+              /Applications/NetBird.app/*) rm -f /usr/local/bin/netbird ;;
+            esac
+            pkgutil --forget io.netbird.client >/dev/null 2>&1 || true
+          become: true
+
+        # The app and the service must run the same version: upgrade the CLI
+        # first, then the app, whose post-install step restarts the service.
+        - name: Install or upgrade the NetBird CLI and service
+          community.general.homebrew:
+            name: netbirdio/tap/netbird
+            state: latest
+            update_homebrew: false
+          become: false
+
+        - name: Install or upgrade the NetBird desktop app
+          community.general.homebrew_cask:
+            name: netbirdio/tap/netbird-ui
+            state: upgraded
+            sudo_password: "{{ ansible_become_pass | default(omit) }}"
+          become: false
+          register: netbird_ui_result
+          retries: 3
+          delay: 10
+          until: netbird_ui_result is succeeded
 
     - name: Install cask packages
       tags: cask
