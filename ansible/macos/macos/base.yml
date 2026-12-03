@@ -561,6 +561,9 @@
     # it is removed first. /etc/netbird stays, so the peer keeps its login.
     - name: Install the NetBird desktop app
       tags: [cask, netbird]
+      # The cask installer launches the GUI as root, which never returns on a
+      # headless runner. Skip the whole block, the .pkg removal included.
+      when: not is_non_interactive
       block:
         # The tap tasks run under brew_packages; repeat them here so the
         # netbird and cask tags work alone.
