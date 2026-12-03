@@ -1,5 +1,6 @@
 taps:
   - asmvik/formulae
+  - netbirdio/tap
   - anomalyco/tap
   - owenthereal/upterm
 
