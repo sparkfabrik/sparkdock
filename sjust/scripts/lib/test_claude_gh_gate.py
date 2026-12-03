@@ -182,11 +182,26 @@ class GateHookTest(unittest.TestCase):
                 self.assertIn("sf-writing-style", r.stderr)
                 self.assertIn("task-specific references", r.stderr)
 
-    def test_read_only_needs_platform_only(self):
+    def test_writes_without_text_need_no_skill(self):
+        for command in (
+            "gh pr edit 1 --add-label bug",
+            "gh pr review 1 --approve",
+            "gh pr merge 1 --squash",
+            "glab mr update 1 --label x",
+        ):
+            r = self.run_hook(self.bash(command))
+            self.assertEqual((r.returncode, r.stderr), (0, ""), command)
+
+    def test_read_only_needs_no_skill(self):
         for cli in ("gh", "glab"):
-            r = self.run_hook(self.bash(f"{cli} issue list", session=cli))
-            self.assertEqual(r.returncode, 2)
-            self.assertNotIn("sf-writing-style", r.stderr)
+            for command in (
+                f"{cli} issue list",
+                f"{cli} api projects",
+                cli,
+                f"{cli} api graphql -f query='query {{ viewer {{ login }} }}'",
+            ):
+                r = self.run_hook(self.bash(command, session=cli))
+                self.assertEqual((r.returncode, r.stderr), (0, ""), command)
 
     def test_successful_loads_remind_once_without_blocking(self):
         self.load("gh", "sf-writing-style")
@@ -223,8 +238,10 @@ class GateHookTest(unittest.TestCase):
         self.assertEqual(self.run_hook(payload).stdout, "")
 
     def test_pretooluse_is_not_success(self):
+        # Skill loading only: the writing requirement stays out of the way.
+        self.env["SPARKDOCK_WRITING_GUARD"] = "0"
         self.run_hook(self.skill("gh", event="PreToolUse"))
-        self.assertEqual(self.run_hook(self.bash("gh pr list")).returncode, 2)
+        self.assertEqual(self.run_hook(self.bash("gh pr comment 1")).returncode, 2)
 
     def test_failed_load_is_skipped_once_without_retry_loop(self):
         self.load("gh")
@@ -245,30 +262,38 @@ class GateHookTest(unittest.TestCase):
         self.assertEqual(self.run_hook(self.bash("gh pr create")).stdout, "")
 
     def test_success_after_failure_is_recorded(self):
+        # Skill loading only: the writing requirement stays out of the way.
+        self.env["SPARKDOCK_WRITING_GUARD"] = "0"
         self.run_hook(self.skill("gh", event="PostToolUseFailure"))
         self.load("gh")
-        self.assertEqual(self.run_hook(self.bash("gh pr list")).stdout, "")
+        self.assertEqual(self.run_hook(self.bash("gh pr comment 1")).stdout, "")
         self.assertEqual(json.loads(self.state_path().read_text())["failed"], [])
 
     def test_sessions_are_independent(self):
+        # Skill loading only: the writing requirement stays out of the way.
+        self.env["SPARKDOCK_WRITING_GUARD"] = "0"
         self.load("gh", session="one")
         self.assertEqual(
-            self.run_hook(self.bash("gh pr list", session="two")).returncode, 2
+            self.run_hook(self.bash("gh pr comment 1", session="two")).returncode, 2
         )
 
     def test_subagent_load_does_not_unblock_parent_or_sibling(self):
+        # Skill loading only: the writing requirement stays out of the way.
+        self.env["SPARKDOCK_WRITING_GUARD"] = "0"
         self.run_hook(self.skill("gh") | {"agent_id": "child"})
-        self.assertEqual(self.run_hook(self.bash("gh pr list")).returncode, 2)
+        self.assertEqual(self.run_hook(self.bash("gh pr comment 1")).returncode, 2)
         self.assertEqual(
-            self.run_hook(self.bash("gh pr list") | {"agent_id": "sibling"}).returncode,
+            self.run_hook(self.bash("gh pr comment 1") | {"agent_id": "sibling"}).returncode,
             2,
         )
         self.assertEqual(
-            self.run_hook(self.bash("gh pr list") | {"agent_id": "child"}).returncode, 0
+            self.run_hook(self.bash("gh pr comment 1") | {"agent_id": "child"}).returncode, 0
         )
 
     def test_brief_lock_contention_preserves_skill_confirmation(self):
-        self.run_hook(self.bash("gh pr list"))
+        # Skill loading only: the writing requirement stays out of the way.
+        self.env["SPARKDOCK_WRITING_GUARD"] = "0"
+        self.run_hook(self.bash("gh pr comment 1"))
         with ThreadPoolExecutor(max_workers=1) as pool:
             with self.state_path().open("r+") as stream:
                 fcntl.flock(stream, fcntl.LOCK_EX)
@@ -378,19 +403,23 @@ class GateHookTest(unittest.TestCase):
             self.assertEqual(bool(r.stdout), index == 0)
 
     def test_broken_symlink_is_missing(self):
+        # Skill loading only: the writing requirement stays out of the way.
+        self.env["SPARKDOCK_WRITING_GUARD"] = "0"
         path = self.skill_path("gh")
         path.rename(path.with_suffix(".saved"))
         path.symlink_to(self.root / "absent")
-        self.assertEqual(self.run_hook(self.bash("gh pr list")).returncode, 0)
+        self.assertEqual(self.run_hook(self.bash("gh pr comment 1")).returncode, 0)
 
     def test_project_skill_and_valid_symlink_are_found(self):
+        # Skill loading only: the writing requirement stays out of the way.
+        self.env["SPARKDOCK_WRITING_GUARD"] = "0"
         source = self.skill_path("gh")
         target = self.project / ".claude" / "skills" / "gh" / "SKILL.md"
         target.parent.mkdir(parents=True)
         source.rename(target)
-        self.assertEqual(self.run_hook(self.bash("gh pr list")).returncode, 2)
+        self.assertEqual(self.run_hook(self.bash("gh pr comment 1")).returncode, 2)
         source.symlink_to(target)
-        self.assertEqual(self.run_hook(self.bash("gh pr list", "new")).returncode, 2)
+        self.assertEqual(self.run_hook(self.bash("gh pr comment 1", "new")).returncode, 2)
 
     def test_disabled_skills_are_skipped(self):
         for value in ("off", "user-invocable-only"):
@@ -410,19 +439,18 @@ class GateHookTest(unittest.TestCase):
     def test_commands_and_wrappers(self):
         for index, command in enumerate(
             (
-                "gh",
-                "  gh pr list",
-                "cd /x && gh pr list",
-                "FOO=1 gh pr list",
-                "env FOO=1 glab issue list",
-                "command gh pr list",
-                "gh pr list\nglab mr list",
+                "  gh pr comment 1",
+                "cd /x && gh pr comment 1",
+                "FOO=1 gh pr comment 1",
+                "env FOO=1 glab issue note 1",
+                "command gh pr comment 1",
+                "gh pr comment 1\nglab mr note 1",
                 "cat x | gh pr create",
-                "rtk gh pr list",
-                "rtk proxy glab mr list",
-                "rtk-run gh issue list",
-                "rtk-run 'cd /x && gh pr list'",
-                f"{self.bin}/gh pr list",
+                "rtk gh pr comment 1",
+                "rtk proxy glab mr note 1",
+                "rtk-run gh issue comment 1",
+                "rtk-run 'cd /x && gh pr comment 1'",
+                f"{self.bin}/gh pr comment 1",
             )
         ):
             with self.subTest(command=command):
@@ -434,11 +462,12 @@ class GateHookTest(unittest.TestCase):
         for index, command in enumerate(
             (
                 "gh -R owner/repo pr create",
-                "glab --repo owner/repo mr update",
+                "glab --repo owner/repo mr update 1 -d x",
                 "gh pr comment 1",
                 "glab issue note 1",
-                "gh pr review 1",
-                "gh release edit v1",
+                "gh pr review 1 -b x",
+                "gh pr merge 1 --body x",
+                "gh release edit v1 --notes x",
                 "gh api repos/o/r/issues -f title=test",
                 "glab api projects/1/issues --method POST -f description=test",
                 "gh api graphql -f query='mutation { test }'",

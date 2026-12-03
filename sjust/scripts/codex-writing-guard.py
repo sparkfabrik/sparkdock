@@ -268,7 +268,7 @@ def manage(action):
             "Runtime activation requires Codex hook support and trust. Inspect /hooks; registration does not establish trust."
         )
         print(
-            "Coverage: gh/glab shell commands and supported Slack/GitHub/GitLab MCP writes."
+            "Coverage: gh/glab writes and supported Slack/GitHub/GitLab MCP writes. Reads require nothing."
         )
         for variable in ("SPARKDOCK_GH_GATE", "SPARKDOCK_WRITING_GUARD"):
             print(f"{variable}: {'off' if guard.disabled(variable) else 'on'}")

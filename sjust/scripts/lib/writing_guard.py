@@ -83,6 +83,29 @@ def _commands(command, depth=0):
             segment.append(token)
 
 
+_EDIT_TEXT = (
+    "--body",
+    "-b",
+    "--body-file",
+    "-F",
+    "--title",
+    "-t",
+    "--description",
+    "-d",
+    "--notes",
+    "-n",
+    "--notes-file",
+    "--fill",
+)
+TEXT_OPTIONS = {
+    "edit": _EDIT_TEXT,
+    "update": _EDIT_TEXT,
+    "review": ("--body", "-b", "--body-file", "-F"),
+    "merge": ("--body", "-b", "--body-file", "-F", "--subject", "-t", "--message", "-m"),
+    "close": ("--comment", "-c"),
+}
+
+
 def _writes_prose(args):
     # Skip supported global options before the subcommand.
     args = list(args)
@@ -113,23 +136,32 @@ def _writes_prose(args):
             return True
         for value in _field_values(args[1:]):
             key = value.split("=", 1)[0].lower()
-            if key == "query" or key.split("[", 1)[0] in PROSE_FIELDS:
+            if key.split("[", 1)[0] in PROSE_FIELDS:
+                return True
+            # A GraphQL query writes only as a mutation; one read from a file
+            # cannot be checked, so it counts.
+            query = value.split("=", 1)[1] if "=" in value else ""
+            if key == "query" and (
+                query.startswith("@") or "mutation" in query.lower()
+            ):
                 return True
         return False
-    return (
-        len(args) > 1
-        and args[0] in {"issue", "pr", "mr", "release", "discussion", "gist", "snippet"}
-        and (
-            args[1] in {"create", "edit", "update", "comment", "note", "review"}
-            or (
-                args[1] == "close"
-                and any(
-                    a in {"--comment", "-c"} or a.startswith("--comment=")
-                    for a in args[2:]
-                )
-            )
-        )
-    )
+    if len(args) < 2 or args[0] not in {
+        "issue",
+        "pr",
+        "mr",
+        "release",
+        "discussion",
+        "gist",
+        "snippet",
+    }:
+        return False
+    if args[1] in {"create", "comment", "note"}:
+        return True
+    # Edits, reviews, merges and closes write text only through a text option:
+    # a label, an approval or a plain merge writes none.
+    options = TEXT_OPTIONS.get(args[1], ())
+    return any(a == o or a.startswith(o + "=") for a in args[2:] for o in options)
 
 
 def _field_values(args):
@@ -276,10 +308,13 @@ def requirements(payload):
             return required
         for words in _command_words(command):
             cli = Path(words[0]).name
-            if cli in {"gh", "glab"} and shutil.which(words[0]) is not None:
-                required.add(cli)
-                if _writes_prose(words[1:]):
-                    required.add("sf-writing-style")
+            # Read-only calls need no skill: the guards gate only written text.
+            if (
+                cli in {"gh", "glab"}
+                and shutil.which(words[0]) is not None
+                and _writes_prose(words[1:])
+            ):
+                required.update({cli, "sf-writing-style"})
     elif isinstance(tool, str) and tool.startswith("mcp__"):
         parts = tool.split("__", 2)
         if len(parts) != 3:

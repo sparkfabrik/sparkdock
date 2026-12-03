@@ -318,7 +318,7 @@ def cmd_info():
     )
     print(f"Configured: {configured} in {cs.settings_path()}")
     print(
-        "Requires gh/glab; supported CLI and Slack/GitHub/GitLab MCP writes require sf-writing-style."
+        "Supported gh/glab writes require the CLI skill and sf-writing-style; Slack/GitHub/GitLab MCP writes require sf-writing-style. Reads require nothing."
     )
     print(
         "Partial registration is repaired by sf-harness-guards. Missing skills are skipped."
