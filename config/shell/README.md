@@ -28,7 +28,7 @@ When you source `sparkdock.zshrc`, it intelligently detects your existing config
 1. **oh-my-zsh**: Only loads if `$ZSH` is not already set (meaning you haven't loaded it in your `.zshrc`)
 2. **starship**: Enabled by default. Disable by setting `SPARKDOCK_ENABLE_STARSHIP=0` or remove the variable
 3. **fzf**: Enabled by default. Disable by setting `SPARKDOCK_ENABLE_FZF=0` or remove the variable
-4. **atuin**: Disabled by default. Enable by setting `SPARKDOCK_ENABLE_ATUIN=1`
+4. **atuin**: Disabled by default. Enable by setting `SPARKDOCK_ENABLE_ATUIN=1` Wherever Atuin is installed, its hourly release check against `api.atuin.sh` is off (`ATUIN_UPDATE_CHECK=false`); export `ATUIN_UPDATE_CHECK=true` before sourcing sparkdock to keep it.
 5. **Plugins**: Only sets default plugins if `$plugins` array is empty
 
 ### Controlling Optional Features

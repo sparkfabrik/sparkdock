@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The shared shell config turns off Atuin's hourly release check against `api.atuin.sh` wherever Atuin is installed; `ATUIN_UPDATE_CHECK=true` keeps it.
 - Docker Desktop's `default-address-pools` set to `172.16.0.0/12` (tag `docker-address-pools`), when none is set, with the restart and the networks still on `192.168` addresses printed
 - Added the NetBird desktop app (`netbirdio/tap/netbird-ui`) and its CLI, upgraded on every run; a NetBird `.pkg` install is removed first and the peer keeps its login
 - Added `sjust sf-harness-category list <category>` (also `ajust` on Linux), which shows the skills of one category, with their descriptions and state, before you enable it
