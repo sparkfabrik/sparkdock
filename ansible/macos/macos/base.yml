@@ -1065,6 +1065,94 @@
           changed_when: false
       become: no
 
+    # Docker's built-in pools fall back to 192.168.0.0/16 once the 172.x
+    # ranges are used, and a container on such a network cannot reach Warp
+    # internal apps in that range. Docker Desktop keeps networks inside its VM,
+    # so the Mac's own routes are not affected. Existing settings, an existing
+    # `default-address-pools` and a file that is not a JSON object are left
+    # alone, and Docker Desktop is not restarted: a restart stops containers.
+    - name: Keep new Docker networks out of 192.168.0.0/16
+      tags:
+        - docker-address-pools
+      become: no
+      vars:
+        docker_daemon_config: "{{ ansible_facts['env']['HOME'] }}/.docker/daemon.json"
+        docker_address_pools:
+          - base: 172.16.0.0/12
+            size: 24
+      block:
+        - name: Check for Docker Desktop
+          ansible.builtin.stat:
+            path: /Applications/Docker.app
+          register: docker_desktop_app
+
+        - name: Configure the Docker Desktop address pools
+          when: docker_desktop_app.stat.exists
+          block:
+            - name: Check the Docker Desktop daemon configuration
+              ansible.builtin.stat:
+                path: "{{ docker_daemon_config }}"
+              register: docker_daemon_config_stat
+
+            - name: Read the Docker Desktop daemon configuration
+              ansible.builtin.slurp:
+                src: "{{ docker_daemon_config }}"
+              register: docker_daemon_config_raw
+              when: docker_daemon_config_stat.stat.exists
+
+            - name: Parse the Docker Desktop daemon configuration
+              block:
+                - name: Parse the Docker Desktop daemon configuration
+                  ansible.builtin.set_fact:
+                    docker_daemon_settings: >-
+                      {{ (docker_daemon_config_raw.content | b64decode | trim | default('{}', true)) | from_json
+                         if docker_daemon_config_stat.stat.exists else {} }}
+              rescue:
+                - name: Mark the Docker Desktop daemon configuration as unreadable
+                  ansible.builtin.set_fact:
+                    docker_daemon_settings: null
+
+            - name: Report an unreadable Docker Desktop daemon configuration
+              ansible.builtin.debug:
+                msg: "⚠️  {{ docker_daemon_config }} is not a JSON object: left unchanged, Docker address pools not set"
+              when: docker_daemon_settings is not mapping
+
+            - name: Create the Docker configuration directory
+              ansible.builtin.file:
+                path: "{{ docker_daemon_config | dirname }}"
+                state: directory
+                mode: "0755"
+              when: not docker_daemon_config_stat.stat.exists
+
+            - name: Add `default-address-pools` to the Docker Desktop daemon configuration
+              ansible.builtin.copy:
+                dest: "{{ docker_daemon_config }}"
+                content: "{{ docker_daemon_settings | combine({'default-address-pools': docker_address_pools}) | to_nice_json(indent=2) }}\n"
+                mode: "{{ docker_daemon_config_stat.stat.mode | default('0644') }}"
+              register: docker_address_pools_config
+              when:
+                - docker_daemon_settings is mapping
+                - "'default-address-pools' not in docker_daemon_settings"
+
+            - name: List Docker networks and their subnets
+              ansible.builtin.shell: |
+                {% raw %}docker network ls -q | xargs docker network inspect --format '{{.Name}} {{range .IPAM.Config}}{{.Subnet}} {{end}}'{% endraw %}
+              register: docker_network_subnets
+              changed_when: false
+              failed_when: false
+              check_mode: false
+
+            - name: Report the Docker Desktop restart and the networks to recreate
+              ansible.builtin.debug:
+                msg: >-
+                  {{ (['Restart Docker Desktop to use the new address pools, which stops running containers.']
+                      if docker_address_pools_config is changed else [])
+                     + (['Docker networks still on 192.168 addresses, kept until removed or recreated (docker network rm <name>, or docker compose down in the project):']
+                        + docker_192_networks if docker_192_networks | length > 0 else []) }}
+              vars:
+                docker_192_networks: "{{ docker_network_subnets.stdout_lines | default([]) | select('search', ' 192\\.168\\.') | map('trim') | list }}"
+              when: docker_address_pools_config is changed or docker_192_networks | length > 0
+
     - name: Configure keyboard settings
       tags: keyboard
       copy:

@@ -424,6 +424,7 @@ The upstream repo provides `config/catalog.json` with short human-friendly descr
 - `claude-plugin-cleanup` — remove the legacy `sparkfabrik-plugins` Claude Code marketplace and its plugins; the plugins come from the claude.ai organization sync
 - `herdr` — install only the herdr agent skill, herdr-core (`hc`) from the latest release when the Herdr app is installed without it (sha256 and Herdr signature checked, no upstream install script), and `"telemetry": false` in the Herdr app settings, enforced on every run
 - `herdr-layout` — install only the SparkFabrik layout of the Herdr desktop app
+- `docker-address-pools` — set Docker Desktop's `default-address-pools` to `172.16.0.0/12` in `~/.docker/daemon.json` when none is set; keeps other settings, skips a file that is not a JSON object, never restarts Docker Desktop
 - `codex` — move an npm-installed Codex out of the way of the `codex` cask
 - `ai-harness-provision` — sudo tasks (directory creation + chmod)
 - `skills` — backward-compat alias
