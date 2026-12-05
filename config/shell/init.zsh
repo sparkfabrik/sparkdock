@@ -86,6 +86,12 @@ if [[ "$SPARKDOCK_ENABLE_STARSHIP" == "1" ]] && command_exists starship; then
   eval "$(starship init zsh)"
 fi
 
+# Atuin: no hourly release check against api.atuin.sh, so Atuin talks only to
+# its sync server. Export ATUIN_UPDATE_CHECK=true before sourcing to keep it.
+if command_exists atuin; then
+  export ATUIN_UPDATE_CHECK="${ATUIN_UPDATE_CHECK:-false}"
+fi
+
 # Atuin history sync (disabled by default, opt-in with SPARKDOCK_ENABLE_ATUIN=1)
 if [[ "$SPARKDOCK_ENABLE_ATUIN" == "1" ]] && command_exists atuin; then
   eval "$(atuin init zsh --disable-up-arrow)"
