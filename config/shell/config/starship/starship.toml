@@ -7,7 +7,7 @@
 
 add_newline = true
 command_timeout = 200
-format = "$os[$directory$git_branch$git_status]($style)$kubernetes$character"
+format = "$hostname$os[$directory$git_branch$git_status]($style)$kubernetes$character"
 
 [os]
 disabled = false
@@ -58,6 +58,11 @@ Ubuntu = " "
 Unknown = " "
 Void = " "
 Windows = "󰍲 "
+
+[hostname]
+ssh_only = true
+format = "[$hostname]($style) "
+style = "bold #f5a97f"
 
 [kubernetes]
 disabled = true
