@@ -129,7 +129,7 @@ class GateHookTest(unittest.TestCase):
         if references and "sf-writing-style" in names:
             self.read(session=session)
 
-    def test_pr_create_asks_for_one_rewrite_per_turn(self):
+    def test_pr_create_asks_for_one_rewrite_per_session(self):
         self.load("gh", "glab", "sf-writing-style")
         path = self.state_path()
         state = json.loads(path.read_text())
@@ -146,6 +146,7 @@ class GateHookTest(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn("rewrite the PR/MR description", r.stderr)
         self.assertEqual(self.run_hook(pr).returncode, 0)
+        # A new user prompt keeps the rewrite pass done.
         self.run_hook(
             {
                 "hook_event_name": "UserPromptSubmit",
@@ -153,14 +154,23 @@ class GateHookTest(unittest.TestCase):
                 "cwd": str(self.project),
             }
         )
-        self.assertEqual(self.run_hook(pr).returncode, 2)
+        self.assertEqual(self.run_hook(pr).returncode, 0)
+        api = self.bash("glab api -X POST projects/:id/merge_requests -f description=x")
+        self.assertEqual(self.run_hook(api).returncode, 0)
+        # Compaction drops the rules from context, so it asks once more.
         self.run_hook(
             {
-                "hook_event_name": "UserPromptSubmit",
+                "hook_event_name": "SessionStart",
+                "source": "compact",
                 "session_id": "s1",
                 "cwd": str(self.project),
             }
         )
+        self.assertFalse(json.loads(path.read_text())["rewrite"])
+        self.load("gh", "glab", "sf-writing-style")
+        state = json.loads(path.read_text())
+        state["rewrite"] = False
+        path.write_text(json.dumps(state))
         # Description edits of an existing PR or MR never ask for the rewrite.
         for edit in (
             "gh pr edit 5 --body 'New text.'",
@@ -168,7 +178,6 @@ class GateHookTest(unittest.TestCase):
             "glab api -X PUT projects/:id/merge_requests/967 -f description=x",
         ):
             self.assertEqual(self.run_hook(self.bash(edit)).returncode, 0, edit)
-        api = self.bash("glab api -X POST projects/:id/merge_requests -f description=x")
         self.assertEqual(self.run_hook(api).returncode, 2)
 
     def test_platform_and_writing_requirements(self):
