@@ -29,6 +29,13 @@ if ! zstyle -m :omz:plugins:ssh-agent honor-existing '*' \
   zstyle :omz:plugins:ssh-agent honor-existing yes
 fi
 
+# Over SSH, keep the agent forwarded with `ssh -A` instead of starting an
+# empty one. Without forwarding the plugin starts its own agent, as before.
+if ! zstyle -m :omz:plugins:ssh-agent agent-forwarding '*' \
+  && [[ -n "${SSH_CONNECTION:-}" ]]; then
+  zstyle :omz:plugins:ssh-agent agent-forwarding yes
+fi
+
 # Only set plugins if they haven't been configured by the user already
 # This respects user's existing plugin configuration
 if [[ -z "$plugins" ]]; then
