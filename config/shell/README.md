@@ -75,14 +75,14 @@ source /opt/sparkdock/config/shell/sparkdock.zshrc
 - **Completions** for `gcloud`, `aws` and `spark-http-proxy`. The `spark-http-proxy` one is cached in `~/.cache/sparkdock` and rebuilt when the command changes.
 - **fs-cli functions** (`fs-cli`, `fsc`, `f`) from `~/.fscli/setup.sh`, opt-in with `export SPARKDOCK_ENABLE_FSCLI=1` before the Sparkdock block, because that setup runs `compinit` and, when its cache is missing, `docker`. Skipped if you already define one of those names.
 - **`EDITOR`**: the first of `nvim`, `vim`, `nano` and `vi`, when unset.
-- **`GPG_TTY`** set to the terminal, so `gpg` can ask for a passphrase, for example for signed commits.
+- **`GPG_TTY`** set to the current terminal, so `gpg` can ask for a passphrase, for example for signed commits. This one always replaces an inherited value, which would point at another terminal.
 - **`gcr-ssh-agent` on Linux**: used as `SSH_AUTH_SOCK` when none is set and its socket exists.
 - **`private_mode on|off`**: the shell stops saving history, in zsh and in Atuin, until you turn it off. The commands typed meanwhile never reach the history file.
 - **fzf key bindings** on macOS and Linux. On Linux they are skipped when atuin or fzf already owns Ctrl-R.
 
 **SSH agent:** the `ssh-agent` plugin reuses the session agent (launchd on macOS, a desktop keyring on Linux) that GUI apps such as Docker Desktop use, so they see the keys added in the terminal. Sparkdock leaves the plugin's own agent in SSH sessions and when `lifetime` is set. This needs oh-my-zsh from 2026-09-10 or later (`sjust shell-omz-setup` updates it).
 
-- **Plugin options** go in `~/.zshrc` before the Sparkdock block, because `~/.config/spark/shell.zsh` loads after oh-my-zsh. For example, `zstyle :omz:plugins:ssh-agent lifetime 4h` makes keys expire, and `honor-existing no` keeps a separate agent. With both `lifetime` and `honor-existing yes`, only the keys the plugin loads expire: the plugin applies `lifetime` only to an agent it starts itself.
+- **Plugin options** go in `~/.zshrc` before the Sparkdock block, because `~/.config/spark/shell.zsh` loads after oh-my-zsh. For example, `zstyle :omz:plugins:ssh-agent lifetime 4h` makes keys expire, and `honor-existing no` keeps a separate agent. With both `lifetime` and `honor-existing yes`, keys do not expire: the plugin applies `lifetime` only to an agent it starts itself.
 - **Keychain on macOS.** `zstyle :omz:plugins:ssh-agent ssh-add-args --apple-load-keychain` loads the keys whose passphrase is saved in the Keychain, and only those: a key without a saved passphrase is then not loaded at all. Save one with `ssh-add --apple-use-keychain ~/.ssh/<key>`, and keep it saved with `UseKeychain yes` in `~/.ssh/config`.
 - **Your own oh-my-zsh.** If your `~/.zshrc` sets `ZSH` and loads oh-my-zsh itself, Sparkdock leaves the plugin alone: add `zstyle :omz:plugins:ssh-agent honor-existing yes` before `source $ZSH/oh-my-zsh.sh`. `sjust shell-info` warns when the terminal and the apps use different agents.
 

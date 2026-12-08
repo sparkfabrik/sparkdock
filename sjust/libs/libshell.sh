@@ -220,7 +220,7 @@ sparkdock_print_ssh_agent_status() {
         return 0
     fi
     if [[ "$(uname -s)" == "Darwin" ]]; then
-        session_sock="$(find /var/run -maxdepth 2 -path '/var/run/com.apple.launchd.*/Listeners' -user "$(id -u)" 2>/dev/null | head -n 1 || true)"
+        session_sock="$(find /var/run/ /private/tmp/ -maxdepth 2 -path '*/com.apple.launchd.*/Listeners' -user "$(id -u)" 2>/dev/null | head -n 1 || true)"
     elif command -v systemctl >/dev/null 2>&1; then
         session_sock="$(systemctl --user show-environment 2>/dev/null | sed -n 's/^SSH_AUTH_SOCK=//p' || true)"
     fi
