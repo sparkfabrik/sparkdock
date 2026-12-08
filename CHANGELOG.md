@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The Sparkdock shell config loads the `aws` and `spark-http-proxy` completions and the fs-cli functions when they are installed
+- The Sparkdock shell config sets `EDITOR`, `VISUAL` and `GPG_TTY` when unset, and uses `gcr-ssh-agent` on Linux when no SSH agent is set
+- `private_mode on|off` stops a shell from saving history, in zsh and in Atuin
+- Herdr panes drop the SSH session variables of a Herdr server started over SSH
 - `sjust shell-info` warns when the terminal uses the oh-my-zsh plugin's own SSH agent instead of the session agent that GUI apps use
 - Starship prompt shows the hostname in SSH sessions
 - Docker Desktop's `default-address-pools` set to `172.16.0.0/12` (tag `docker-address-pools`), when none is set, with the restart and the networks still on `192.168` addresses printed
@@ -271,6 +275,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- fzf key bindings and completion load on Linux too, through `fzf --zsh` or the package's files
+- The Sparkdock shell config loads once per shell when `~/.zshrc` sources it from two paths
 - The shell README's `lifetime` example moved from `~/.config/spark/shell.zsh`, which loads after oh-my-zsh and had no effect, to `~/.zshrc` before the Sparkdock block
 - Fixed provisioning failing when a formula Sparkdock removes, such as `lima`, is required by another installed package such as `colima`: the formula is now kept with a warning naming the packages that need it
 - Fixed harness commands losing their warnings and errors after a spinner on a terminal, and printing `/dev/tty` errors when run without one

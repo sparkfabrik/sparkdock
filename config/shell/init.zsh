@@ -41,6 +41,46 @@ if [[ -d ~/.local/share/zsh/site-functions ]] && (( ! ${fpath[(Ie)${HOME}/.local
   fpath+=~/.local/share/zsh/site-functions
 fi
 
+# Herdr panes inherit the environment of whoever started the Herdr server. A
+# server started over SSH would make every local pane look like an SSH session
+# to starship and to the ssh-agent plugin.
+if [[ "${HERDR_ENV:-}" == 1 ]]; then
+  unset SSH_CONNECTION SSH_CLIENT SSH_TTY
+fi
+
+# Linux desktops with gcr (GNOME and others) run an ssh-agent at this socket.
+# Use it when no agent is set, before the ssh-agent plugin starts its own.
+if [[ "$OSTYPE" == linux* && -z "${SSH_AUTH_SOCK:-}" ]] \
+  && [[ -S "${XDG_RUNTIME_DIR:-/run/user/$UID}/gcr/ssh" ]]; then
+  export SSH_AUTH_SOCK="${XDG_RUNTIME_DIR:-/run/user/$UID}/gcr/ssh"
+fi
+
+# gpg asks for passphrases (signed commits) on this terminal.
+if [[ -n "${TTY:-}" ]]; then
+  export GPG_TTY="$TTY"
+fi
+
+# Default editor, only when none is set.
+if [[ -z "${EDITOR:-}" ]]; then
+  for _sparkdock_editor in nvim vim nano vi; do
+    if command_exists "$_sparkdock_editor"; then
+      export EDITOR="$_sparkdock_editor"
+      break
+    fi
+  done
+  unset _sparkdock_editor
+fi
+if [[ -z "${VISUAL:-}" && -n "${EDITOR:-}" ]]; then
+  export VISUAL="$EDITOR"
+fi
+
+# fs-cli shell functions, unless the user already loads them or uses their names.
+if [[ -f "$HOME/.fscli/setup.sh" ]] \
+  && (( ! ${+functions[fs-cli]} && ! ${+functions[fsc]} && ! ${+functions[f]} \
+    && ! ${+aliases[fs-cli]} && ! ${+aliases[fsc]} && ! ${+aliases[f]} )); then
+  eval "$(<"$HOME/.fscli/setup.sh")"
+fi
+
 # Load oh-my-zsh configuration FIRST (it calls compinit)
 # Only load if:
 # 1. oh-my-zsh is installed
@@ -53,15 +93,21 @@ fi
 # Initialize fzf (enabled by default, opt-out with SPARKDOCK_ENABLE_FZF=0).
 if [[ "$SPARKDOCK_ENABLE_FZF" == "1" ]] && command_exists fzf; then
 
-  # Source fzf key bindings
-  if [[ -f "${HOMEBREW_PREFIX}/opt/fzf/shell/key-bindings.zsh" ]]; then
-    source "${HOMEBREW_PREFIX}/opt/fzf/shell/key-bindings.zsh"
+  # Key bindings and completion: `fzf --zsh` (fzf 0.48 and later, any OS),
+  # else the files of Homebrew or of the Linux package.
+  if _sparkdock_fzf_zsh="$(fzf --zsh 2> /dev/null)" && [[ -n "$_sparkdock_fzf_zsh" ]]; then
+    eval "$_sparkdock_fzf_zsh"
+  else
+    for _sparkdock_fzf_dir in "${HOMEBREW_PREFIX}/opt/fzf/shell" /usr/share/fzf /usr/share/doc/fzf/examples; do
+      if [[ -f "${_sparkdock_fzf_dir}/key-bindings.zsh" ]]; then
+        source "${_sparkdock_fzf_dir}/key-bindings.zsh"
+        [[ -f "${_sparkdock_fzf_dir}/completion.zsh" ]] && source "${_sparkdock_fzf_dir}/completion.zsh"
+        break
+      fi
+    done
+    unset _sparkdock_fzf_dir
   fi
-
-  # Source fzf completion
-  if [[ -f "${HOMEBREW_PREFIX}/opt/fzf/shell/completion.zsh" ]]; then
-    source "${HOMEBREW_PREFIX}/opt/fzf/shell/completion.zsh"
-  fi
+  unset _sparkdock_fzf_zsh
 
   # Configure fzf to use fd for file and directory search
   if command_exists fd; then
