@@ -320,7 +320,9 @@ alias reload-sparkdock='unset SPARKDOCK_SHELL_LOADED && [ -f /opt/sparkdock/conf
 # when it turns off, so they never reach $HISTFILE.
 if (( ! ${+functions[private_mode]} )); then
   private_mode() {
+    emulate -L zsh
     local hook fn
+    local -a hook_fns
     case "${1:-}" in
       on)
         if (( ${+_sparkdock_private_hooks} )); then
@@ -330,7 +332,8 @@ if (( ! ${+functions[private_mode]} )); then
         fc -p
         typeset -ga _sparkdock_private_hooks=()
         for hook fn in preexec _atuin_preexec precmd _atuin_precmd zshaddhistory _atuin_zshaddhistory; do
-          if (( ${${(P)${:-${hook}_functions}}[(Ie)${fn}]} )); then
+          hook_fns=(${(P)${:-${hook}_functions}})
+          if (( ${hook_fns[(Ie)${fn}]} )); then
             add-zsh-hook -d "${hook}" "${fn}"
             _sparkdock_private_hooks+=("${hook}" "${fn}")
           fi

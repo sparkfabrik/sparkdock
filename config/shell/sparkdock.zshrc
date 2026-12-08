@@ -3,16 +3,6 @@
 # Add this line to your ~/.zshrc to enable Sparkdock shell enhancements:
 #   source /opt/sparkdock/config/shell/sparkdock.zshrc
 
-# Load once per shell, also when ~/.zshrc sources it from two paths (on Linux
-# /opt/sparkdock links to ~/.local/spark/sparkdock). Not exported, so every new
-# shell loads it; `reload-sparkdock` unsets it to load again.
-# An exported value comes from a parent process, not from this shell: ignore it.
-if [[ -n "${SPARKDOCK_SHELL_LOADED:-}" && "${(t)SPARKDOCK_SHELL_LOADED}" != *export* ]]; then
-  return 0
-fi
-typeset -g SPARKDOCK_SHELL_LOADED=1
-typeset +x SPARKDOCK_SHELL_LOADED
-
 # Determine the directory where this script is located (works when sourced)
 if [[ -n "${(%):-%N}" && "${(%):-%N}" != "zsh" ]]; then
   SPARKDOCK_SHELL_SOURCE="${(%):-%N}"

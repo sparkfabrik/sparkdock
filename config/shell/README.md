@@ -73,14 +73,12 @@ source /opt/sparkdock/config/shell/sparkdock.zshrc
 **Shell defaults.** Each one applies only when the tool or file exists, and never replaces a value you set:
 
 - **Completions** for `gcloud`, `aws` and `spark-http-proxy`. The `spark-http-proxy` one is cached in `~/.cache/sparkdock` and rebuilt when the command changes.
-- **fs-cli functions** (`fs-cli`, `fsc`, `f`) from `~/.fscli/setup.sh`, unless you already define one of those names.
-- **`EDITOR` and `VISUAL`**: the first of `nvim`, `vim`, `nano` and `vi`, when unset.
+- **fs-cli functions** (`fs-cli`, `fsc`, `f`) from `~/.fscli/setup.sh`, opt-in with `export SPARKDOCK_ENABLE_FSCLI=1` before the Sparkdock block, because that setup runs `compinit` and, when its cache is missing, `docker`. Skipped if you already define one of those names.
+- **`EDITOR`**: the first of `nvim`, `vim`, `nano` and `vi`, when unset.
 - **`GPG_TTY`** set to the terminal, so `gpg` can ask for a passphrase, for example for signed commits.
 - **`gcr-ssh-agent` on Linux**: used as `SSH_AUTH_SOCK` when none is set and its socket exists.
-- **Herdr panes** drop `SSH_CONNECTION`, `SSH_CLIENT` and `SSH_TTY` inherited from a Herdr server started over SSH.
 - **`private_mode on|off`**: the shell stops saving history, in zsh and in Atuin, until you turn it off. The commands typed meanwhile never reach the history file.
-- **fzf key bindings** on macOS and Linux.
-- **Sparkdock loads once per shell**, also when `~/.zshrc` sources it twice.
+- **fzf key bindings** on macOS and Linux. On Linux they are skipped when atuin or fzf already owns Ctrl-R.
 
 **SSH agent:** the `ssh-agent` plugin reuses the session agent (launchd on macOS, a desktop keyring on Linux) that GUI apps such as Docker Desktop use, so they see the keys added in the terminal. Sparkdock leaves the plugin's own agent in SSH sessions and when `lifetime` is set. This needs oh-my-zsh from 2026-09-10 or later (`sjust shell-omz-setup` updates it).
 

@@ -38,9 +38,9 @@ if command_exists spark-http-proxy; then
   if [[ ! -s "${_sparkdock_proxy_comp}" || "$(command -v spark-http-proxy)" -nt "${_sparkdock_proxy_comp}" ]]; then
     mkdir -p "${_sparkdock_proxy_comp:h}"
     spark-http-proxy completion 2> /dev/null \
-      | sed '/^[[:space:]]*autoload -U compinit && compinit[[:space:]]*$/d' >| "${_sparkdock_proxy_comp}.tmp" \
-      && mv -f "${_sparkdock_proxy_comp}.tmp" "${_sparkdock_proxy_comp}"
-    rm -f "${_sparkdock_proxy_comp}.tmp"
+      | sed '/^[[:space:]]*autoload -U compinit && compinit[[:space:]]*$/d' >| "${_sparkdock_proxy_comp}.$$.tmp" \
+      && mv -f "${_sparkdock_proxy_comp}.$$.tmp" "${_sparkdock_proxy_comp}"
+    rm -f "${_sparkdock_proxy_comp}.$$.tmp"
   fi
   if [[ -s "${_sparkdock_proxy_comp}" ]]; then
     source "${_sparkdock_proxy_comp}"

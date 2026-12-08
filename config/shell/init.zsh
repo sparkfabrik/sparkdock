@@ -41,13 +41,6 @@ if [[ -d ~/.local/share/zsh/site-functions ]] && (( ! ${fpath[(Ie)${HOME}/.local
   fpath+=~/.local/share/zsh/site-functions
 fi
 
-# Herdr panes inherit the environment of whoever started the Herdr server. A
-# server started over SSH would make every local pane look like an SSH session
-# to starship and to the ssh-agent plugin.
-if [[ "${HERDR_ENV:-}" == 1 ]]; then
-  unset SSH_CONNECTION SSH_CLIENT SSH_TTY
-fi
-
 # Linux desktops with gcr (GNOME and others) run an ssh-agent at this socket.
 # Use it when no agent is set, before the ssh-agent plugin starts its own.
 if [[ "$OSTYPE" == linux* && -z "${SSH_AUTH_SOCK:-}" ]] \
@@ -70,12 +63,10 @@ if [[ -z "${EDITOR:-}" ]]; then
   done
   unset _sparkdock_editor
 fi
-if [[ -z "${VISUAL:-}" && -n "${EDITOR:-}" ]]; then
-  export VISUAL="$EDITOR"
-fi
 
-# fs-cli shell functions, unless the user already loads them or uses their names.
-if [[ -f "$HOME/.fscli/setup.sh" ]] \
+# fs-cli shell functions (opt-in: its setup runs compinit, and docker when its
+# cache is missing), unless the user already loads them or uses their names.
+if [[ "${SPARKDOCK_ENABLE_FSCLI:-0}" == "1" && -f "$HOME/.fscli/setup.sh" ]] \
   && (( ! ${+functions[fs-cli]} && ! ${+functions[fsc]} && ! ${+functions[f]} \
     && ! ${+aliases[fs-cli]} && ! ${+aliases[fsc]} && ! ${+aliases[f]} )); then
   eval "$(<"$HOME/.fscli/setup.sh")"
@@ -91,7 +82,8 @@ if [[ -d "$HOME/.oh-my-zsh" ]] && [[ -z "$ZSH" ]] && [[ -f "${SPARKDOCK_SHELL_DI
 fi
 
 # Initialize fzf (enabled by default, opt-out with SPARKDOCK_ENABLE_FZF=0).
-if [[ "$SPARKDOCK_ENABLE_FZF" == "1" ]] && command_exists fzf; then
+if [[ "$SPARKDOCK_ENABLE_FZF" == "1" ]] && command_exists fzf \
+  && [[ "$OSTYPE" == darwin* || ( -z "${widgets[atuin-search]:-}" && -z "${widgets[fzf-history-widget]:-}" ) ]]; then
 
   # Key bindings and completion: `fzf --zsh` (fzf 0.48 and later, any OS),
   # else the files of Homebrew or of the Linux package.
