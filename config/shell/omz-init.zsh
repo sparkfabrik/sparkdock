@@ -4,8 +4,9 @@
 # Only sourced if oh-my-zsh is not already initialized by user's .zshrc
 
 # Configure oh-my-zsh paths
-export ZSH="$HOME/.oh-my-zsh"
-export ZSH_CUSTOM="$ZSH/custom"
+# Not exported: child shells load oh-my-zsh themselves.
+ZSH="$HOME/.oh-my-zsh"
+ZSH_CUSTOM="$ZSH/custom"
 
 # Disable LS colors to avoid conflict with eza
 export DISABLE_LS_COLORS="true"
