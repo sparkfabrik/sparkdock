@@ -70,7 +70,7 @@ source /opt/sparkdock/config/shell/sparkdock.zshrc
 **Disabled by Default:** atuin
 **Oh-My-Zsh Plugins:** zsh-autosuggestions, zsh-syntax-highlighting, zsh-completions, ssh-agent
 
-**SSH agent:** on macOS, the `ssh-agent` plugin reuses the session agent that GUI apps such as Docker Desktop use, so they see the keys added in the terminal. This needs oh-my-zsh from 2026-09-10 or later (`sjust shell-omz-setup` updates it). Set plugin options in `~/.zshrc` before the `source` line: `zstyle :omz:plugins:ssh-agent honor-existing no` keeps a separate agent, and the [plugin's macOS settings](https://github.com/ohmyzsh/ohmyzsh/blob/master/plugins/ssh-agent/README.md#macos-specific-settings) (`ssh-add-args --apple-load-keychain`, with `UseKeychain yes` in `~/.ssh/config`) load passphrases saved in the Keychain.
+**SSH agent:** on macOS, the `ssh-agent` plugin reuses the session agent that GUI apps such as Docker Desktop use, so they see the keys added in the terminal. This needs oh-my-zsh from 2026-09-10 or later (`sjust shell-omz-setup` updates it). Set plugin options in `~/.zshrc` before the `source` line: `zstyle :omz:plugins:ssh-agent honor-existing no` keeps a separate agent, and the [plugin's macOS settings](https://github.com/ohmyzsh/ohmyzsh/blob/master/plugins/ssh-agent/README.md#macos-specific-settings) (`ssh-add-args --apple-load-keychain`, with `UseKeychain yes` in `~/.ssh/config`) load passphrases saved in the Keychain. If your `~/.zshrc` sets `ZSH` and loads oh-my-zsh itself, Sparkdock leaves the plugin alone: add `zstyle :omz:plugins:ssh-agent honor-existing yes` before `source $ZSH/oh-my-zsh.sh`.
 
 **Inspect your setup:** `sjust shell-info` (shows detected state and the exact block added to `~/.zshrc`)
 
