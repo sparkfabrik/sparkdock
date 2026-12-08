@@ -134,6 +134,7 @@ shell-ssh-keychain-enable:
         chmod 600 "${SSH_CONFIG}"
     fi
 
+    rm -f "${HOME}/.config/spark/.ssh-keychain-declined"
     if grep -qF "${MARKER_BEGIN}" "${SSH_CONFIG}"; then
         echo "ℹ️  The Keychain settings are already in ${SSH_CONFIG}"
         exit 0
@@ -160,6 +161,36 @@ shell-ssh-keychain-enable:
 
     echo "✅ Keychain settings added to ${SSH_CONFIG}"
     echo "💡 The next ssh or git command asks for the passphrase once and saves it in the Keychain."
+
+# Ask once whether to load SSH keys from the Keychain; run by `sparkdock`.
+[private]
+shell-ssh-keychain-offer:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    DECLINED_FILE="${HOME}/.config/spark/.ssh-keychain-declined"
+
+    # macOS only, interactive only, and never again once answered.
+    if [[ "$(uname -s)" != "Darwin" || ! -t 0 || -f "${DECLINED_FILE}" ]]; then
+        exit 0
+    fi
+    if [[ -f "${HOME}/.ssh/config" ]] && grep -qF "# BEGIN sparkdock ssh-keychain" "${HOME}/.ssh/config"; then
+        exit 0
+    fi
+
+    echo ""
+    echo "🔑 SSH keys can load from the macOS Keychain: the first ssh or git command"
+    echo "   after login adds your key to the agent, which Docker Desktop containers"
+    echo "   also use, with no passphrase prompt. This adds AddKeysToAgent and"
+    echo "   UseKeychain to the end of ~/.ssh/config, after a backup."
+    read -p "Enable it? (y/n) " -n 1 -r
+    echo
+    if [[ $REPLY =~ ^[Yy]$ ]]; then
+        just --justfile "{{justfile()}}" shell-ssh-keychain-enable
+    elif [[ $REPLY =~ ^[Nn]$ ]]; then
+        mkdir -p "${HOME}/.config/spark"
+        touch "${DECLINED_FILE}"
+        echo "💡 Not asked again. To enable it later, run: sjust shell-ssh-keychain-enable"
+    fi
 
 # Remove the Keychain settings added by shell-ssh-keychain-enable.
 [group('shell')]

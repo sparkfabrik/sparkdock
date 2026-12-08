@@ -255,6 +255,8 @@ if ! is_ci_environment; then
     echo ""
     print_section "Shell Configuration"
     sjust shell-enable
+    # Optional, asked once: never fail the run over it.
+    sjust shell-ssh-keychain-offer || true
 fi
 
 # Written last, so a run that fails anywhere before this reads as incomplete. A run
