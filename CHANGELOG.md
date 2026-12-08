@@ -156,6 +156,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- On macOS, the oh-my-zsh `ssh-agent` plugin reuses the session agent that GUI apps such as Docker Desktop use, instead of starting its own
 - The writing guard's PR/MR rewrite asks for plain bullets, with a bold label only when a bullet names a thing and then describes it
 - The shared shell config turns off Atuin's hourly release check against `api.atuin.sh` wherever Atuin is installed; `ATUIN_UPDATE_CHECK=true` keeps it.
 - Changed the macOS version check of `install.macos`, `sparkdock` and the Ansible playbook to accept macOS 27.x as well as macOS Tahoe (26.x)

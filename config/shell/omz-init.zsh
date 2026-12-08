@@ -17,6 +17,13 @@ export ZSH_AUTOSUGGEST_USE_ASYNC=1
 # Configure completion styles
 zstyle ':completion:*:*:make:*' tag-order 'targets'
 
+# On macOS, reuse the session ssh-agent from launchd, which GUI apps such as
+# Docker Desktop also use, instead of starting a second agent.
+# A value set in ~/.zshrc before sourcing Sparkdock is kept.
+if [[ "$OSTYPE" == darwin* ]] && ! zstyle -m :omz:plugins:ssh-agent honor-existing '*'; then
+  zstyle :omz:plugins:ssh-agent honor-existing yes
+fi
+
 # Only set plugins if they haven't been configured by the user already
 # This respects user's existing plugin configuration
 if [[ -z "$plugins" ]]; then
