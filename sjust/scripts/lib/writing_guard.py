@@ -504,7 +504,7 @@ def _creates_pr(payload):
 
 
 def rewrite_request(payload, state):
-    """Ask once per user turn for a rewrite pass before a PR or MR is created.
+    """Ask once per session for a rewrite pass before a PR or MR is created.
     Like the references, it fails open: without a read reference, it is skipped."""
     if (
         state["rewrite"]
@@ -520,7 +520,6 @@ def rewrite_request(payload, state):
 def lifecycle(payload, state):
     if payload.get("hook_event_name") == "UserPromptSubmit":
         state["reviewed"] = []
-        state["rewrite"] = False
         return True
     if payload.get("hook_event_name") == "SessionStart":
         if payload.get("source") in {"startup", "clear", "compact"}:
