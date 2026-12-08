@@ -295,6 +295,14 @@ sparkdock_print_shell_overview() {
 
     sparkdock_print_ssh_agent_status
 
+    if [[ "$(uname -s)" == "Darwin" ]]; then
+        if [[ -f "${HOME}/.ssh/config" ]] && grep -qF "# BEGIN sparkdock ssh-keychain" "${HOME}/.ssh/config"; then
+            echo "  🟢 SSH keys: loaded from the Keychain on first use (sjust shell-ssh-keychain-disable to remove)"
+        else
+            echo "  ⚪ SSH keys: not loaded from the Keychain — run 'sjust shell-ssh-keychain-enable' to load them on first use"
+        fi
+    fi
+
     echo ""
     echo "📚 Reference files:"
     echo "   • Primary config: ${SPARKDOCK_ROOT}/config/shell/sparkdock.zshrc"

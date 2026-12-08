@@ -110,6 +110,114 @@ shell-disable:
     echo "💡 Backup saved to ${BACKUP_FILE}"
     echo "💡 Run 'source ~/.zshrc' or restart your terminal to deactivate"
 
+# Load SSH key passphrases from the macOS Keychain into the session agent.
+[group('shell')]
+shell-ssh-keychain-enable:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export SPARKDOCK_ROOT="{{_sparkdock_root}}"
+    source "{{source_directory()}}/../../libs/libshell.sh"
+
+    if [[ "$(uname -s)" != "Darwin" ]]; then
+        echo "ℹ️  The Keychain exists only on macOS: nothing to do"
+        exit 0
+    fi
+
+    SSH_CONFIG="${HOME}/.ssh/config"
+    MARKER_BEGIN="# BEGIN sparkdock ssh-keychain"
+    MARKER_END="# END sparkdock ssh-keychain"
+
+    mkdir -p "${HOME}/.ssh"
+    chmod 700 "${HOME}/.ssh"
+    if [[ ! -f "${SSH_CONFIG}" ]]; then
+        touch "${SSH_CONFIG}"
+        chmod 600 "${SSH_CONFIG}"
+    fi
+
+    rm -f "${HOME}/.config/spark/.ssh-keychain-declined"
+    if grep -qF "${MARKER_BEGIN}" "${SSH_CONFIG}"; then
+        echo "ℹ️  The Keychain settings are already in ${SSH_CONFIG}"
+        exit 0
+    fi
+
+    if [[ -s "${SSH_CONFIG}" ]]; then
+        sparkdock_backup_file "${SSH_CONFIG}" > /dev/null
+    fi
+
+    # Appended last: ssh uses the first value it finds, so the user's own
+    # settings earlier in the file still win.
+    {
+        echo ""
+        echo "${MARKER_BEGIN}"
+        echo "# Take key passphrases from the macOS Keychain and keep the keys in the"
+        echo "# session agent, which Docker Desktop forwards to containers."
+        echo "# Remove with: sjust shell-ssh-keychain-disable"
+        echo "Host *"
+        echo "  IgnoreUnknown UseKeychain"
+        echo "  AddKeysToAgent yes"
+        echo "  UseKeychain yes"
+        echo "${MARKER_END}"
+    } >> "${SSH_CONFIG}"
+
+    echo "✅ Keychain settings added to ${SSH_CONFIG}"
+    echo "💡 The next ssh or git command asks for the passphrase once and saves it in the Keychain."
+
+# Ask once whether to load SSH keys from the Keychain; run by `sparkdock`.
+[private]
+shell-ssh-keychain-offer:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    DECLINED_FILE="${HOME}/.config/spark/.ssh-keychain-declined"
+
+    # macOS only, interactive only, and never again once answered.
+    if [[ "$(uname -s)" != "Darwin" || ! -t 0 || -f "${DECLINED_FILE}" ]]; then
+        exit 0
+    fi
+    if [[ -f "${HOME}/.ssh/config" ]] && grep -qF "# BEGIN sparkdock ssh-keychain" "${HOME}/.ssh/config"; then
+        exit 0
+    fi
+
+    echo ""
+    echo "🔑 SSH keys can load from the macOS Keychain: the first ssh or git command"
+    echo "   after login adds your key to the agent, which Docker Desktop containers"
+    echo "   also use, with no passphrase prompt. This adds AddKeysToAgent and"
+    echo "   UseKeychain to the end of ~/.ssh/config, after a backup."
+    read -p "Enable it? (y/n) " -n 1 -r
+    echo
+    if [[ $REPLY =~ ^[Yy]$ ]]; then
+        just --justfile "{{justfile()}}" shell-ssh-keychain-enable
+    elif [[ $REPLY =~ ^[Nn]$ ]]; then
+        mkdir -p "${HOME}/.config/spark"
+        touch "${DECLINED_FILE}"
+        echo "💡 Not asked again. To enable it later, run: sjust shell-ssh-keychain-enable"
+    fi
+
+# Remove the Keychain settings added by shell-ssh-keychain-enable.
+[group('shell')]
+shell-ssh-keychain-disable:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export SPARKDOCK_ROOT="{{_sparkdock_root}}"
+    source "{{source_directory()}}/../../libs/libshell.sh"
+
+    SSH_CONFIG="${HOME}/.ssh/config"
+    MARKER_BEGIN="# BEGIN sparkdock ssh-keychain"
+    MARKER_END="# END sparkdock ssh-keychain"
+
+    if [[ ! -f "${SSH_CONFIG}" ]] || ! grep -qF "${MARKER_BEGIN}" "${SSH_CONFIG}"; then
+        echo "ℹ️  The Keychain settings are not in ${SSH_CONFIG}"
+        exit 0
+    fi
+
+    sparkdock_backup_file "${SSH_CONFIG}" > /dev/null
+    sed -i.tmp -e "/^${MARKER_BEGIN}\$/,/^${MARKER_END}\$/d" "${SSH_CONFIG}"
+    # Drop the blank lines left at the end of the file.
+    sed -i.tmp -e :a -e '/^\n*$/{$d;N;ba' -e '}' "${SSH_CONFIG}"
+    rm -f "${SSH_CONFIG}.tmp"
+
+    echo "✅ Keychain settings removed from ${SSH_CONFIG}"
+    echo "💡 Passphrases already saved stay in the Keychain."
+
 # Show Sparkdock shell enable overview.
 [group('shell')]
 shell-info:
