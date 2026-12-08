@@ -314,3 +314,49 @@ alias h='history'
 # Reload Sparkdock shell configuration
 # This unsets the guard variable and re-sources the main config file
 alias reload-sparkdock='unset SPARKDOCK_SHELL_LOADED && [ -f /opt/sparkdock/config/shell/sparkdock.zshrc ] && source /opt/sparkdock/config/shell/sparkdock.zshrc || echo "Sparkdock shell config not found"'
+
+# private_mode on|off: this shell stops saving history, in zsh and in atuin.
+# Commands typed while it is on go to a separate history list that is dropped
+# when it turns off, so they never reach $HISTFILE.
+if (( ! ${+functions[private_mode]} )); then
+  private_mode() {
+    emulate -L zsh
+    local hook fn
+    local -a hook_fns
+    case "${1:-}" in
+      on)
+        if (( ${+_sparkdock_private_hooks} )); then
+          echo "Private mode is already on"
+          return 0
+        fi
+        fc -p
+        typeset -ga _sparkdock_private_hooks=()
+        for hook fn in preexec _atuin_preexec precmd _atuin_precmd zshaddhistory _atuin_zshaddhistory; do
+          hook_fns=(${(P)${:-${hook}_functions}})
+          if (( ${hook_fns[(Ie)${fn}]} )); then
+            add-zsh-hook -d "${hook}" "${fn}"
+            _sparkdock_private_hooks+=("${hook}" "${fn}")
+          fi
+        done
+        unset ATUIN_HISTORY_ID
+        echo "Private mode on: this shell saves no history"
+        ;;
+      off)
+        if (( ! ${+_sparkdock_private_hooks} )); then
+          echo "Private mode is not on"
+          return 0
+        fi
+        fc -P
+        for hook fn in "${_sparkdock_private_hooks[@]}"; do
+          add-zsh-hook "${hook}" "${fn}"
+        done
+        unset _sparkdock_private_hooks
+        echo "Private mode off: history is saved again"
+        ;;
+      *)
+        echo "Usage: private_mode on|off" >&2
+        return 1
+        ;;
+    esac
+  }
+fi

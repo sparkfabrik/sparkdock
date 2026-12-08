@@ -17,6 +17,17 @@ export ZSH_AUTOSUGGEST_USE_ASYNC=1
 # Configure completion styles
 zstyle ':completion:*:*:make:*' tag-order 'targets'
 
+# Reuse the session ssh-agent (launchd on macOS, a desktop keyring on Linux),
+# which GUI apps such as Docker Desktop also use, instead of starting a second
+# agent. A value set in ~/.zshrc before sourcing Sparkdock is kept. Not over
+# SSH, where the agent is forwarded from another machine, and not with
+# `lifetime`, which the plugin applies only to an agent it starts itself.
+if ! zstyle -m :omz:plugins:ssh-agent honor-existing '*' \
+  && ! zstyle -m :omz:plugins:ssh-agent lifetime '*' \
+  && [[ -z "${SSH_CONNECTION:-}" ]]; then
+  zstyle :omz:plugins:ssh-agent honor-existing yes
+fi
+
 # Only set plugins if they haven't been configured by the user already
 # This respects user's existing plugin configuration
 if [[ -z "$plugins" ]]; then
