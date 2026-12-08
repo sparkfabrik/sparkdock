@@ -70,9 +70,9 @@ source /opt/sparkdock/config/shell/sparkdock.zshrc
 **Disabled by Default:** atuin
 **Oh-My-Zsh Plugins:** zsh-autosuggestions, zsh-syntax-highlighting, zsh-completions, ssh-agent
 
-**SSH agent:** the `ssh-agent` plugin reuses the session agent (launchd on macOS, a desktop keyring on Linux) that GUI apps such as Docker Desktop use, so they see the keys added in the terminal. This needs oh-my-zsh from 2026-09-10 or later (`sjust shell-omz-setup` updates it).
+**SSH agent:** the `ssh-agent` plugin reuses the session agent (launchd on macOS, a desktop keyring on Linux) that GUI apps such as Docker Desktop use, so they see the keys added in the terminal. Sparkdock leaves the plugin's own agent in SSH sessions and when `lifetime` is set. This needs oh-my-zsh from 2026-09-10 or later (`sjust shell-omz-setup` updates it).
 
-- **Plugin options** go in `~/.zshrc` before the Sparkdock block, because `~/.config/spark/shell.zsh` loads after oh-my-zsh. For example, `zstyle :omz:plugins:ssh-agent lifetime 4h` also applies to the keys the plugin adds to a reused agent, and `honor-existing no` keeps a separate agent.
+- **Plugin options** go in `~/.zshrc` before the Sparkdock block, because `~/.config/spark/shell.zsh` loads after oh-my-zsh. For example, `zstyle :omz:plugins:ssh-agent lifetime 4h` makes keys expire, and `honor-existing no` keeps a separate agent. With both `lifetime` and `honor-existing yes`, only the keys the plugin loads expire: the plugin applies `lifetime` only to an agent it starts itself.
 - **Keychain on macOS.** `zstyle :omz:plugins:ssh-agent ssh-add-args --apple-load-keychain` loads the keys whose passphrase is saved in the Keychain, and only those: a key without a saved passphrase is then not loaded at all. Save one with `ssh-add --apple-use-keychain ~/.ssh/<key>`, and keep it saved with `UseKeychain yes` in `~/.ssh/config`.
 - **Your own oh-my-zsh.** If your `~/.zshrc` sets `ZSH` and loads oh-my-zsh itself, Sparkdock leaves the plugin alone: add `zstyle :omz:plugins:ssh-agent honor-existing yes` before `source $ZSH/oh-my-zsh.sh`. `sjust shell-info` warns when the terminal and the apps use different agents.
 

@@ -208,10 +208,6 @@ sparkdock_write_shell_config() {
     } >> "${zshrc_file}"
 }
 
-# Print shared shell enable overview and compute defaults.
-# Arguments:
-#   $1 - Path to user's zshrc
-#   $2 - (optional) Print next steps prompt ("yes" | "no"), defaults to "yes"
 # Warns when the terminal uses the agent the oh-my-zsh ssh-agent plugin started
 # itself, while the login session has its own agent (launchd on macOS, the
 # desktop keyring on Linux): apps such as Docker Desktop use the session agent,
@@ -224,9 +220,9 @@ sparkdock_print_ssh_agent_status() {
         return 0
     fi
     if [[ "$(uname -s)" == "Darwin" ]]; then
-        session_sock="$(find /var/run -maxdepth 2 -path '/var/run/com.apple.launchd.*/Listeners' -user "$(id -u)" 2>/dev/null | head -n 1)"
+        session_sock="$(find /var/run -maxdepth 2 -path '/var/run/com.apple.launchd.*/Listeners' -user "$(id -u)" 2>/dev/null | head -n 1 || true)"
     elif command -v systemctl >/dev/null 2>&1; then
-        session_sock="$(systemctl --user show-environment 2>/dev/null | sed -n 's/^SSH_AUTH_SOCK=//p')"
+        session_sock="$(systemctl --user show-environment 2>/dev/null | sed -n 's/^SSH_AUTH_SOCK=//p' || true)"
     fi
     if [[ -z "${session_sock}" || "${session_sock}" == "${SSH_AUTH_SOCK}" ]]; then
         return 0
@@ -241,6 +237,10 @@ sparkdock_print_ssh_agent_status() {
     done
 }
 
+# Print shared shell enable overview and compute defaults.
+# Arguments:
+#   $1 - Path to user's zshrc
+#   $2 - (optional) Print next steps prompt ("yes" | "no"), defaults to "yes"
 sparkdock_print_shell_overview() {
     local zshrc_file="$1"
     local show_next_steps="${2:-yes}"
