@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `sjust shell-info` warns when the terminal uses the oh-my-zsh plugin's own SSH agent instead of the session agent that GUI apps use
 - Starship prompt shows the hostname in SSH sessions
 - Docker Desktop's `default-address-pools` set to `172.16.0.0/12` (tag `docker-address-pools`), when none is set, with the restart and the networks still on `192.168` addresses printed
 - Added the NetBird desktop app (`netbirdio/tap/netbird-ui`) and its CLI, upgraded on every run; a NetBird `.pkg` install is removed first and the peer keeps its login
@@ -157,6 +158,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The oh-my-zsh `ssh-agent` plugin reuses the session agent that GUI apps such as Docker Desktop use, instead of starting its own
+- The oh-my-zsh `ssh-agent` plugin passes its `lifetime` to `ssh-add`, so keys it adds to a reused agent expire too
 - The writing guard's PR/MR rewrite asks for plain bullets, with a bold label only when a bullet names a thing and then describes it
 - The shared shell config turns off Atuin's hourly release check against `api.atuin.sh` wherever Atuin is installed; `ATUIN_UPDATE_CHECK=true` keeps it.
 - Changed the macOS version check of `install.macos`, `sparkdock` and the Ansible playbook to accept macOS 27.x as well as macOS Tahoe (26.x)
@@ -270,6 +272,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The shell README's `lifetime` example moved from `~/.config/spark/shell.zsh`, which loads after oh-my-zsh and had no effect, to `~/.zshrc` before the Sparkdock block
 - Fixed provisioning failing when a formula Sparkdock removes, such as `lima`, is required by another installed package such as `colima`: the formula is now kept with a warning naming the packages that need it
 - Fixed harness commands losing their warnings and errors after a spinner on a terminal, and printing `/dev/tty` errors when run without one
 - The Codex writing guard no longer tells Codex to read a file in parts when one command covers it

@@ -24,6 +24,17 @@ if ! zstyle -m :omz:plugins:ssh-agent honor-existing '*'; then
   zstyle :omz:plugins:ssh-agent honor-existing yes
 fi
 
+# The plugin applies `lifetime` only to an agent it starts itself, so pass it to
+# ssh-add too: keys it adds to a reused agent then expire as well.
+_sparkdock_lifetime=""
+_sparkdock_ssh_add_args=()
+zstyle -s :omz:plugins:ssh-agent lifetime _sparkdock_lifetime
+zstyle -a :omz:plugins:ssh-agent ssh-add-args _sparkdock_ssh_add_args
+if [[ -n "$_sparkdock_lifetime" ]] && (( ! ${_sparkdock_ssh_add_args[(Ie)-t]} )); then
+  zstyle :omz:plugins:ssh-agent ssh-add-args "${_sparkdock_ssh_add_args[@]}" -t "$_sparkdock_lifetime"
+fi
+unset _sparkdock_lifetime _sparkdock_ssh_add_args
+
 # Only set plugins if they haven't been configured by the user already
 # This respects user's existing plugin configuration
 if [[ -z "$plugins" ]]; then

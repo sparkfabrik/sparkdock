@@ -212,6 +212,35 @@ sparkdock_write_shell_config() {
 # Arguments:
 #   $1 - Path to user's zshrc
 #   $2 - (optional) Print next steps prompt ("yes" | "no"), defaults to "yes"
+# Warns when the terminal uses the agent the oh-my-zsh ssh-agent plugin started
+# itself, while the login session has its own agent (launchd on macOS, the
+# desktop keyring on Linux): apps such as Docker Desktop use the session agent,
+# so they miss the keys added in the terminal.
+sparkdock_print_ssh_agent_status() {
+    local session_sock=""
+    local env_file
+
+    if [[ -n "${SSH_CONNECTION:-}" || -z "${SSH_AUTH_SOCK:-}" ]]; then
+        return 0
+    fi
+    if [[ "$(uname -s)" == "Darwin" ]]; then
+        session_sock="$(find /var/run -maxdepth 2 -path '/var/run/com.apple.launchd.*/Listeners' -user "$(id -u)" 2>/dev/null | head -n 1)"
+    elif command -v systemctl >/dev/null 2>&1; then
+        session_sock="$(systemctl --user show-environment 2>/dev/null | sed -n 's/^SSH_AUTH_SOCK=//p')"
+    fi
+    if [[ -z "${session_sock}" || "${session_sock}" == "${SSH_AUTH_SOCK}" ]]; then
+        return 0
+    fi
+
+    for env_file in "${HOME}"/.ssh/environment-*; do
+        if [[ -f "${env_file}" ]] && grep -qF "SSH_AUTH_SOCK=${SSH_AUTH_SOCK};" "${env_file}"; then
+            echo "  🟡 ssh-agent: the terminal uses the oh-my-zsh plugin's own agent, so apps such as Docker Desktop miss its keys"
+            echo "     Fix: zstyle :omz:plugins:ssh-agent honor-existing yes, set in ~/.zshrc before oh-my-zsh loads (see the shell README)"
+            return 0
+        fi
+    done
+}
+
 sparkdock_print_shell_overview() {
     local zshrc_file="$1"
     local show_next_steps="${2:-yes}"
@@ -263,6 +292,8 @@ sparkdock_print_shell_overview() {
     elif [[ "${HAS_ATUIN}" != "true" ]]; then
         echo "  ⚪ fzf: not detected — default SPARKDOCK_ENABLE_FZF=1 (fuzzy finder turns ON unless you set it to 0)"
     fi
+
+    sparkdock_print_ssh_agent_status
 
     echo ""
     echo "📚 Reference files:"
