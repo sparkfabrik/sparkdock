@@ -276,6 +276,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Shells started from another shell (`zsh`, `exec zsh`, tmux or Herdr panes) load Sparkdock's oh-my-zsh setup again; it no longer exports `ZSH`
 - fzf key bindings and completion load on Linux too, through `fzf --zsh` or the package's files, unless atuin or fzf already owns Ctrl-R
 - The shell README's `lifetime` example moved from `~/.config/spark/shell.zsh`, which loads after oh-my-zsh and had no effect, to `~/.zshrc` before the Sparkdock block
 - Fixed provisioning failing when a formula Sparkdock removes, such as `lima`, is required by another installed package such as `colima`: the formula is now kept with a warning naming the packages that need it

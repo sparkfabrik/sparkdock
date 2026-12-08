@@ -25,7 +25,7 @@ Sparkdock shell configuration is designed to **respect your existing setup**:
 
 When you source `sparkdock.zshrc`, it intelligently detects your existing configuration:
 
-1. **oh-my-zsh**: Only loads if `$ZSH` is not already set (meaning you haven't loaded it in your `.zshrc`)
+1. **oh-my-zsh**: Only loads if your `.zshrc` has not loaded it or set `$ZSH` (a `$ZSH` inherited from a parent shell does not count)
 2. **starship**: Enabled by default. Disable by setting `SPARKDOCK_ENABLE_STARSHIP=0` or remove the variable
 3. **fzf**: Enabled by default. Disable by setting `SPARKDOCK_ENABLE_FZF=0` or remove the variable
 4. **atuin**: Disabled by default. Enable by setting `SPARKDOCK_ENABLE_ATUIN=1`. Wherever Atuin is installed, its hourly release check against `api.atuin.sh` is off (`ATUIN_UPDATE_CHECK=false`); export `ATUIN_UPDATE_CHECK=true` before sourcing sparkdock to keep it.
@@ -177,7 +177,7 @@ See [EXAMPLES.md](EXAMPLES.md) for comprehensive usage examples.
 
 **Conditional Loading Logic:**
 
-- **oh-my-zsh**: Loaded only if `$ZSH` is not set (not already initialized)
+- **oh-my-zsh**: Loaded in every shell where it is not already loaded and `$ZSH` is not set by `.zshrc`
 - **fzf**: Loaded only if `SPARKDOCK_ENABLE_FZF` is set (enabled by default in shell-enable)
 - **starship**: Loaded only if `SPARKDOCK_ENABLE_STARSHIP` is set (enabled by default in shell-enable)
 - **atuin**: Loaded only if `SPARKDOCK_ENABLE_ATUIN=1` is set (disabled by default)

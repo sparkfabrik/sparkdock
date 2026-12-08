@@ -84,7 +84,12 @@ fi
 # 1. oh-my-zsh is installed
 # 2. oh-my-zsh has NOT been loaded already by user's .zshrc
 # This allows users to keep their existing oh-my-zsh configuration
-if [[ -d "$HOME/.oh-my-zsh" ]] && [[ -z "$ZSH" ]] && [[ -f "${SPARKDOCK_SHELL_DIR}/omz-init.zsh" ]]; then
+# A ZSH exported by a parent shell, as older Sparkdock versions did, does not
+# count: oh-my-zsh is per shell, so nested shells (zsh, exec zsh, tmux or Herdr
+# panes) load it again.
+if [[ -d "$HOME/.oh-my-zsh" && -f "${SPARKDOCK_SHELL_DIR}/omz-init.zsh" ]] \
+  && (( ! ${+functions[omz]} )) \
+  && [[ -z "${ZSH:-}" || ( "${(t)ZSH}" == *export* && "$ZSH" == "$HOME/.oh-my-zsh" ) ]]; then
   source "${SPARKDOCK_SHELL_DIR}/omz-init.zsh"
 fi
 
