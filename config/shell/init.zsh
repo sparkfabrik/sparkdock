@@ -64,12 +64,19 @@ if [[ -z "${EDITOR:-}" ]]; then
   unset _sparkdock_editor
 fi
 
-# fs-cli shell functions (opt-in: its setup runs compinit, and docker when its
-# cache is missing), unless the user already loads them or uses their names.
-if [[ "${SPARKDOCK_ENABLE_FSCLI:-0}" == "1" && -f "$HOME/.fscli/setup.sh" ]] \
+# fs-cli shell functions and completion, unless the user already loads them or
+# uses their names. On by default once ~/.fscli/setup.sh is fs-cli 0.8.60 or
+# later (after `fs-cli-update`): older setups reset zsh completions and could
+# run docker at startup. SPARKDOCK_ENABLE_FSCLI=0 turns it off, =1 loads any.
+if [[ "${SPARKDOCK_ENABLE_FSCLI:-}" != "0" && -f "$HOME/.fscli/setup.sh" ]] \
   && (( ! ${+functions[fs-cli]} && ! ${+functions[fsc]} && ! ${+functions[f]} \
     && ! ${+aliases[fs-cli]} && ! ${+aliases[fsc]} && ! ${+aliases[f]} )); then
-  eval "$(<"$HOME/.fscli/setup.sh")"
+  _sparkdock_fscli_setup="$(<"$HOME/.fscli/setup.sh")"
+  if [[ "${SPARKDOCK_ENABLE_FSCLI:-}" == "1" \
+    || "$_sparkdock_fscli_setup" == *autocomplete/functions/zsh/_fs-cli* ]]; then
+    eval "$_sparkdock_fscli_setup"
+  fi
+  unset _sparkdock_fscli_setup
 fi
 
 # Load oh-my-zsh configuration FIRST (it calls compinit)

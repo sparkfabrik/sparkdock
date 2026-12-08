@@ -160,6 +160,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The Sparkdock shell config loads the fs-cli functions and completion by default when `~/.fscli/setup.sh` is fs-cli 0.8.60 or later; `SPARKDOCK_ENABLE_FSCLI=0` turns this off
 - The oh-my-zsh `ssh-agent` plugin reuses the session agent that GUI apps such as Docker Desktop use, instead of starting its own, except in SSH sessions and when `lifetime` is set
 - The writing guard's PR/MR rewrite asks for plain bullets, with a bold label only when a bullet names a thing and then describes it
 - The shared shell config turns off Atuin's hourly release check against `api.atuin.sh` wherever Atuin is installed; `ATUIN_UPDATE_CHECK=true` keeps it.

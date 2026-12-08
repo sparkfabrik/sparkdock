@@ -73,7 +73,7 @@ source /opt/sparkdock/config/shell/sparkdock.zshrc
 **Shell defaults.** Each one applies only when the tool or file exists, and never replaces a value you set:
 
 - **Completions** for `gcloud`, `aws` and `spark-http-proxy`. The `spark-http-proxy` one is cached in `~/.cache/sparkdock` and rebuilt when the command changes.
-- **fs-cli functions** (`fs-cli`, `fsc`, `f`) from `~/.fscli/setup.sh`, opt-in with `export SPARKDOCK_ENABLE_FSCLI=1` before the Sparkdock block, because that setup runs `compinit` and, when its cache is missing, `docker`. Skipped if you already define one of those names.
+- **fs-cli functions** (`fs-cli`, `fsc`, `f`) and completion from `~/.fscli/setup.sh`, once it is fs-cli 0.8.60 or later (run `fs-cli-update`): older versions reset zsh completions and could run `docker` at startup. `SPARKDOCK_ENABLE_FSCLI=0` turns this off, and `=1` loads any version. Skipped if you already define one of those names.
 - **`EDITOR`**: the first of `nvim`, `vim`, `nano` and `vi`, when unset.
 - **`GPG_TTY`** set to the current terminal, so `gpg` can ask for a passphrase, for example for signed commits. This one always replaces an inherited value, which would point at another terminal.
 - **`gcr-ssh-agent` on Linux**: used as `SSH_AUTH_SOCK` when none is set and its socket exists.
