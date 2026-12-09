@@ -437,6 +437,8 @@ Agents keep the clones and worktrees of each task in `~/.local/spark/agent-works
 - `agent-workspaces-cleanup [--dry-run] [--include-caches] [--include-logs]` deletes a workspace only when no process, container, agent transcript from the last day, config reference or `.agent-workspace-keep` marker uses it, nothing in it changed for 3 days, and every git repository inside is clean, stashless and pushed. It needs a terminal to confirm, re-checks each path before removal and logs to `~/.local/state/agent-workspaces/`.
 - `agent-workspaces-keep <name>` writes the marker.
 
+"Pushed" means reachable from the local remote-tracking refs: a branch deleted on the server after the last fetch still counts as pushed. Gitignored files, such as `.env` or a local database, are deleted with their workspace. Tags are not checked, because release tags fetched from upstream often sit on no branch, so a tag that exists only locally is lost with its workspace.
+
 Keep cleanup conservative: a new signal may only keep more workspaces, never delete more.
 
 ## Git Workflow

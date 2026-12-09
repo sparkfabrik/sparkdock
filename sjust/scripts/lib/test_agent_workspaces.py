@@ -4,6 +4,7 @@ import contextlib
 import importlib.util
 import io
 import os
+import shutil
 import subprocess
 import tempfile
 import time
@@ -100,6 +101,87 @@ class AgentWorkspacesTest(unittest.TestCase):
                 "scratch": aw.PROTECTED,
             },
         )
+
+    def commit(self, repo, msg):
+        (repo / f"{msg}.txt").write_text(msg)
+        sh("git", "add", ".", cwd=repo)
+        sh("git", "commit", "-q", "-m", msg, cwd=repo)
+
+    def test_bare_repo_with_unpushed_branch_is_unsafe(self):
+        ws = self.workspace("bare")
+        sh("git", "clone", "-q", "--bare", str(self.remote), str(ws / "mirror.git"))
+        work = ws / "work"
+        sh("git", "clone", "-q", str(ws / "mirror.git"), str(work))
+        self.commit(work, "lost")
+        sh("git", "push", "-q", "origin", "HEAD:refs/heads/lost", cwd=work)
+        shutil.rmtree(work)
+        age(ws)
+        self.assertEqual(self.verdicts(), {"bare": aw.UNSAFE})
+
+    def test_deep_repo_is_found(self):
+        ws = self.workspace("deep")
+        nested = ws / "a/b/c/d/e/repo"
+        sh("git", "init", "-q", str(nested))
+        self.commit(nested, "deep")
+        age(ws)
+        self.assertEqual(self.verdicts(), {"deep": aw.UNSAFE})
+
+    def test_repo_inside_vendor_is_found(self):
+        ws = self.workspace("vend")
+        (ws / "repo/.gitignore").write_text("vendor/\n")
+        sh("git", "add", ".", cwd=ws / "repo")
+        sh("git", "commit", "-q", "-m", "ignore", cwd=ws / "repo")
+        sh("git", "push", "-q", "origin", "HEAD:refs/heads/vend", cwd=ws / "repo")
+        sh("git", "fetch", "-q", "origin", cwd=ws / "repo")
+        pkg = ws / "repo/vendor/pkg"
+        sh("git", "init", "-q", str(pkg))
+        self.commit(pkg, "pkg")
+        age(ws)
+        self.assertEqual(self.verdicts(), {"vend": aw.UNSAFE})
+
+    def test_submodule_branch_is_checked(self):
+        ws = self.workspace("sub")
+        repo = ws / "repo"
+        source = self.remote.parent / "mod-source"
+        sh("git", "init", "-q", str(source))
+        self.commit(source, "base")
+        sh(
+            "git",
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "-q",
+            str(source),
+            "mod",
+            cwd=repo,
+        )
+        mod = repo / "mod"
+        sh("git", "checkout", "-q", "-b", "side", cwd=mod)
+        self.commit(mod, "side")
+        sh("git", "checkout", "-q", "--detach", "HEAD~1", cwd=mod)
+        sh("git", "add", ".", cwd=repo)
+        sh("git", "commit", "-q", "-m", "sub", cwd=repo)
+        sh("git", "push", "-q", "origin", "HEAD:refs/heads/sub", cwd=repo)
+        sh("git", "fetch", "-q", "origin", cwd=repo)
+        age(ws)
+        self.assertEqual(self.verdicts(), {"sub": aw.UNSAFE})
+
+    def test_untracked_file_hidden_by_config_is_seen(self):
+        ws = self.workspace("untr")
+        sh("git", "config", "status.showUntrackedFiles", "no", cwd=ws / "repo")
+        (ws / "repo/notes.txt").write_text("x")
+        age(ws)
+        self.assertEqual(self.verdicts(), {"untr": aw.UNSAFE})
+
+    def test_terraform_module_cache_is_ignored(self):
+        ws = self.workspace("tfcache")
+        (ws / "repo/.git/info/exclude").write_text(".terraform/\n")
+        cached = ws / "repo/.terraform/modules/net"
+        sh("git", "init", "-q", str(cached))
+        self.commit(cached, "module")
+        age(ws)
+        self.assertEqual(self.verdicts(), {"tfcache": aw.DELETE})
 
     def test_transcript_mention_marks_busy(self):
         self.workspace("pushed")

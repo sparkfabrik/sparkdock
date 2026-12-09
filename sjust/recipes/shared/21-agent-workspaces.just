@@ -28,5 +28,6 @@ agent-workspaces-cleanup *args:
 # Mark an agent workspace so cleanup never removes it.
 [group('agent-workspaces')]
 [no-exit-message]
+[positional-arguments]
 agent-workspaces-keep name:
-    @python3 "{{_agent_workspaces_py}}" keep "{{name}}"
+    @python3 "{{_agent_workspaces_py}}" keep "$1"

@@ -45,6 +45,8 @@ CACHE_NAMES = {
     ".next",
     ".turbo",
 }
+# Terraform's module cache holds git checkouts that `terraform init` downloads again.
+REPO_SCAN_SKIP = {".git", ".terraform"}
 ALLOWED_UNTRACKED = re.compile(
     r"^\?\? (.*/)?(node_modules|__pycache__|\.venv|coverage\.xml)/?$"
 )
@@ -187,16 +189,34 @@ def busy_paths(root):
         return found
     if not shutil.which("lsof"):
         raise Refuse("lsof is not installed, so open files cannot be checked")
-    out = run(["lsof", "-n", "-P", "-w", "-F", "n"], timeout=300).stdout
+    try:
+        out = run(["lsof", "-n", "-P", "-w", "-F", "n"], timeout=300).stdout
+    except subprocess.TimeoutExpired:
+        raise Refuse("lsof did not answer within 300s") from None
+    if not out.strip():
+        raise Refuse("lsof returned no open files, so open files cannot be checked")
     for line in out.splitlines():
         if line.startswith("n" + prefix):
             found.add(line[1:].split(" (")[0])
     return found
 
 
+def path_pattern(root):
+    """Regex capturing the workspace name after root, written absolute or from home."""
+    heads = [re.escape(str(root))]
+    if root.is_relative_to(home()):
+        tail = re.escape(str(root.relative_to(home())))
+        heads += [r"~/" + tail, r"\$HOME/" + tail, r"\$\{HOME\}/" + tail]
+    return re.compile("(?:" + "|".join(heads) + r")/([A-Za-z0-9._@+-]+)")
+
+
+def mentioned_names(pattern, text):
+    return {m.rstrip(".") for m in pattern.findall(text)} - {""}
+
+
 def transcript_mentions(root, now):
     """Map workspace name -> agent transcripts from the last day that mention it."""
-    pattern = re.compile(re.escape(str(root)) + r"/([A-Za-z0-9._@+-]+)")
+    pattern = path_pattern(root)
     mentions, scanned, surveys = {}, 0, 0
     for base in transcript_dirs():
         if not base.is_dir():
@@ -214,7 +234,7 @@ def transcript_mentions(root, now):
                 except OSError:
                     continue
                 scanned += 1
-                names = set(pattern.findall(text))
+                names = mentioned_names(pattern, text)
                 if len(names) > SURVEY_THRESHOLD:
                     surveys += 1
                     continue
@@ -255,15 +275,11 @@ def docker_users(root):
 
 def references(root):
     """Map workspace name -> config files, crontab lines or symlinks that point into it."""
-    heads = [re.escape(str(root))]
-    if root.is_relative_to(home()):
-        tail = re.escape(str(root.relative_to(home())))
-        heads += [r"~/" + tail, r"\$HOME/" + tail, r"\$\{HOME\}/" + tail]
-    pattern = re.compile("(?:" + "|".join(heads) + r")/([A-Za-z0-9._@+-]+)")
+    pattern = path_pattern(root)
     refs = {}
 
     def scan_text(text, origin):
-        for name in set(pattern.findall(text)):
+        for name in mentioned_names(pattern, text):
             refs.setdefault(name, set()).add(origin)
 
     for base in reference_dirs():
@@ -305,11 +321,14 @@ def references(root):
 
 
 def walk_dir(path):
-    """Newest file mtime outside caches, and whether a mount point is inside."""
+    """Newest file mtime outside caches, whether a mount point is inside, unreadable dirs."""
     newest = path.lstat().st_mtime
     device = path.lstat().st_dev
     mount = False
-    for cur, dirs, files in os.walk(path):
+    unreadable = []
+    for cur, dirs, files in os.walk(
+        path, onerror=lambda e: unreadable.append(e.filename)
+    ):
         kept = []
         for d in dirs:
             try:
@@ -326,21 +345,40 @@ def walk_dir(path):
                 newest = max(newest, os.lstat(os.path.join(cur, name)).st_mtime)
             except OSError:
                 pass
-    return newest, mount
+    return newest, mount, unreadable
+
+
+def is_bare_repo(path):
+    return (
+        (path / "HEAD").is_file()
+        and (path / "objects").is_dir()
+        and (path / "refs").is_dir()
+    )
 
 
 def find_repos(path):
-    repos = []
-    for cur, dirs, files in os.walk(path):
+    """Every git repository under path at any depth, bare ones and nested checkouts included.
+
+    Returns (repos, unreadable directories). Only .git internals and Terraform's
+    module cache are skipped: a dependency directory such as vendor/ can hold a
+    checkout with its own commits.
+    """
+    repos, unreadable = [], []
+    for cur, dirs, files in os.walk(
+        path, onerror=lambda e: unreadable.append(e.filename)
+    ):
         here = pathlib.Path(cur)
         marker = here / ".git"
         if ".git" in dirs or (
             ".git" in files and marker.read_text(errors="ignore").startswith("gitdir:")
         ):
             repos.append(here)
-        depth = len(here.relative_to(path).parts)
-        dirs[:] = [] if depth >= 4 else [d for d in dirs if d not in SKIP_WALK]
-    return repos
+        elif is_bare_repo(here):
+            repos.append(here)
+            dirs[:] = []
+            continue
+        dirs[:] = [d for d in dirs if d not in REPO_SCAN_SKIP]
+    return repos, unreadable
 
 
 def repo_state(repo):
@@ -355,20 +393,42 @@ def repo_state(repo):
         "main": None,
         "worktrees": [],
     }
-    status_out = git(repo, "status", "--porcelain")
-    if status_out.returncode:
+    bare = git(repo, "rev-parse", "--is-bare-repository").stdout.strip() == "true"
+    status_out = (
+        None
+        if bare
+        else git(
+            repo,
+            "status",
+            "--porcelain",
+            "--untracked-files=normal",
+            "--ignore-submodules=none",
+        )
+    )
+    if status_out is not None and status_out.returncode:
         state["problem"] = "git cannot read it"
         return state
     state["branch"] = (
         git(repo, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip() or "?"
     )
-    state["changes"] = sum(
-        1
-        for line in status_out.stdout.splitlines()
-        if line and not ALLOWED_UNTRACKED.match(line)
+    state["changes"] = (
+        0
+        if status_out is None
+        else sum(
+            1
+            for line in status_out.stdout.splitlines()
+            if line and not ALLOWED_UNTRACKED.match(line)
+        )
     )
-    worktree = (repo / ".git").is_file()
-    # A worktree shares branches and stashes with its main repo, so only its HEAD is its own.
+    git_dir = git(
+        repo, "rev-parse", "--path-format=absolute", "--git-dir"
+    ).stdout.strip()
+    common = git(
+        repo, "rev-parse", "--path-format=absolute", "--git-common-dir"
+    ).stdout.strip()
+    # A linked worktree shares branches, tags and stashes with its main repo, so only
+    # its HEAD is its own. A submodule has its own git dir and is checked in full.
+    worktree = bool(git_dir and common) and git_dir != common
     scope = ["HEAD"] if worktree else ["HEAD", "--branches"]
     ahead = git(repo, "rev-list", "--count", *scope, "--not", "--remotes")
     count = ahead.stdout.strip()
@@ -377,10 +437,12 @@ def repo_state(repo):
         0 if worktree else len(git(repo, "stash", "list").stdout.splitlines())
     )
     if worktree:
-        common = git(
-            repo, "rev-parse", "--path-format=absolute", "--git-common-dir"
-        ).stdout.strip()
-        state["main"] = str(pathlib.Path(common).parent) if common else None
+        common_path = pathlib.Path(common)
+        state["main"] = str(
+            common_path
+            if is_bare_repo(common_path) and common_path.name != ".git"
+            else common_path.parent
+        )
     else:
         listing = git(repo, "worktree", "list", "--porcelain").stdout
         state["worktrees"] = [
@@ -416,10 +478,13 @@ def analyze(root, name, signals, quiet_days, now):
         entry.update(verdict=PROTECTED, reason="is a symlink")
         return entry
     entry["kb"] = du_kb(path)
-    newest, mount = walk_dir(path)
+    newest, mount, unreadable = walk_dir(path)
     entry["age_days"] = (now - newest) / DAY
     if mount:
         entry.update(verdict=PROTECTED, reason="contains a mount point")
+        return entry
+    if unreadable:
+        entry.update(verdict=PROTECTED, reason=f"cannot read {unreadable[0]}")
         return entry
     users = sorted(p for p in signals["busy"] if top_name(root, p) == name)
     if users:
@@ -454,7 +519,11 @@ def analyze(root, name, signals, quiet_days, now):
     if entry["age_days"] < quiet_days:
         entry.update(verdict=RECENT, reason=f"changed {entry['age_days']:.1f} days ago")
         return entry
-    entry["repos"] = [repo_state(repo) for repo in find_repos(path)]
+    repos, unreadable = find_repos(path)
+    if unreadable:
+        entry.update(verdict=PROTECTED, reason=f"cannot read {unreadable[0]}")
+        return entry
+    entry["repos"] = [repo_state(repo) for repo in repos]
     bad = [r for r in entry["repos"] if r["problem"]]
     if bad:
         first = pathlib.Path(bad[0]["path"]).relative_to(root)
@@ -821,7 +890,11 @@ def cmd_cleanup(args):
                 )
                 continue
             mains.update(r["main"] for r in again["repos"] if r["main"])
-            remove_tree(planned["path"])
+            try:
+                remove_tree(planned["path"])
+            except OSError as exc:
+                record("ERROR", planned["name"], f"partly removed: {exc}")
+                continue
             removed_kb += planned["kb"]
             record("DEL", planned["name"], human(planned["kb"]))
         for cache in caches:
@@ -837,7 +910,11 @@ def cmd_cleanup(args):
             if git(cache_path.parent, "check-ignore", "-q", cache_path.name).returncode:
                 record("SKIP", cache["path"], "no longer gitignored")
                 continue
-            remove_tree(cache["path"])
+            try:
+                remove_tree(cache["path"])
+            except OSError as exc:
+                record("ERROR", cache["path"], f"partly removed: {exc}")
+                continue
             removed_kb += cache["kb"]
             record("DEL", cache["path"], human(cache["kb"]))
         for item in logs if args.include_logs else []:
@@ -845,7 +922,9 @@ def cmd_cleanup(args):
             os.unlink(item["path"])
             removed_kb += item["kb"]
             record("DEL", item["path"], human(item["kb"]))
-        for main in sorted(m for m in mains if os.path.isdir(m)):
+        # Prune only main repos inside the root: elsewhere a worktree on a disk that is
+        # not mounted would lose its admin data.
+        for main in sorted(m for m in mains if os.path.isdir(m) and top_name(root, m)):
             git(main, "worktree", "prune")
             record("PRUNE", main)
     print()
