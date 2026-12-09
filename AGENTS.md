@@ -429,6 +429,16 @@ The upstream repo provides `config/catalog.json` with short human-friendly descr
 - `ai-harness-provision` — sudo tasks (directory creation + chmod)
 - `skills` — backward-compat alias
 
+## Agent Workspaces
+
+Agents keep the clones and worktrees of each task in `~/.local/spark/agent-workspaces/<task>/`, as the SparkFabrik managed settings tell them; `SPARKDOCK_AGENT_WORKSPACES` points the commands at another directory. `sjust/scripts/lib/agent_workspaces.py` backs the shared recipes in `sjust/recipes/shared/21-agent-workspaces.just`, so they run under `sjust` and `ajust`.
+
+- `agent-workspaces-status [--only safe|busy|protected|unsafe]` and `agent-workspaces-size` report every workspace with a verdict and its reason.
+- `agent-workspaces-cleanup [--dry-run] [--include-caches] [--include-logs]` deletes a workspace only when no process, container, agent transcript from the last day, config reference or `.agent-workspace-keep` marker uses it, nothing in it changed for 3 days, and every git repository inside is clean, stashless and pushed. It needs a terminal to confirm, re-checks each path before removal and logs to `~/.local/state/agent-workspaces/`.
+- `agent-workspaces-keep <name>` writes the marker.
+
+Keep cleanup conservative: a new signal may only keep more workspaces, never delete more.
+
 ## Git Workflow
 
 - **Default branch**: `master` (not `main`)

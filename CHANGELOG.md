@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `sjust agent-workspaces-status`, `-size`, `-cleanup` and `-keep` (also `ajust` on Linux) report on agent workspaces in `~/.local/spark/agent-workspaces` and delete only idle ones whose git work is pushed, after confirmation
 - `sjust shell-ssh-keychain-enable` and `shell-ssh-keychain-disable` add and remove `AddKeysToAgent` and `UseKeychain` in `~/.ssh/config` on macOS, so keys load from the Keychain into the session agent; `sparkdock` asks about it once and `sjust shell-info` shows its state
 - The Sparkdock shell config loads the `aws` and `spark-http-proxy` completions when they are installed, and the fs-cli functions with `SPARKDOCK_ENABLE_FSCLI=1`
 - The Sparkdock shell config sets `EDITOR` when unset and `GPG_TTY` to the terminal, and uses `gcr-ssh-agent` on Linux when no SSH agent is set
