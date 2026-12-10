@@ -58,6 +58,9 @@ class AgentWorkspacesTest(unittest.TestCase):
         docker = patch.object(aw, "docker_users", return_value=({}, 0, None))
         docker.start()
         self.addCleanup(docker.stop)
+        extra = patch.object(aw, "EXTRA_ALIASES", [])
+        extra.start()
+        self.addCleanup(extra.stop)
 
     def workspace(self, name, pushed=True):
         repo = self.root / name / "repo"
@@ -337,6 +340,46 @@ class AgentWorkspacesTest(unittest.TestCase):
     def test_migrate_without_old_root(self):
         out = self.run_main("--root", str(self.root), "migrate")
         self.assertIn("Nothing to migrate", out)
+
+    def alias(self):
+        link = self.home / "webapps-agents"
+        link.symlink_to(self.root)
+        return link
+
+    def test_transcript_naming_an_alias_marks_busy(self):
+        self.workspace("pushed")
+        link = self.alias()
+        transcripts = self.home / ".claude/projects/p"
+        transcripts.mkdir(parents=True)
+        (transcripts / "s.jsonl").write_text(f'{{"cwd": "{link}/pushed/repo"}}')
+        self.assertEqual(self.verdicts(), {"pushed": aw.BUSY})
+
+    def test_symlink_root_is_accepted(self):
+        self.workspace("pushed")
+        link = self.alias()
+        out = self.run_main("--root", str(link), "status")
+        self.assertIn("pushed", out)
+        self.assertIn(str(link), out)
+
+    def test_container_mounting_an_alias_marks_workspace_busy(self):
+        link = self.alias()
+
+        def fake_run(cmd, timeout=60):
+            if cmd[:2] == ["docker", "ps"]:
+                return subprocess.CompletedProcess(cmd, 0, "abc\n", "")
+            item = {
+                "Name": "/app",
+                "State": {"Running": True},
+                "Mounts": [{"Source": f"{link}/pushed/repo"}],
+            }
+            return subprocess.CompletedProcess(cmd, 0, json.dumps([item]), "")
+
+        with (
+            patch.object(aw.shutil, "which", return_value="/usr/bin/docker"),
+            patch.object(aw, "run", side_effect=fake_run),
+        ):
+            users, _count, _error = REAL_DOCKER_USERS(self.root, [str(link)])
+        self.assertEqual(users, {"pushed": {"app (running)"}})
 
     def test_stash_is_unsafe(self):
         ws = self.workspace("stashed")
