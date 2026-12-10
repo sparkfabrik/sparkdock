@@ -636,7 +636,12 @@ def find_logs(root, now):
                         "path": str(path),
                         "kb": info.st_size // 1024,
                         "age_days": (now - info.st_mtime) / DAY,
-                        "id": (info.st_dev, info.st_ino),
+                        "id": (
+                            info.st_dev,
+                            info.st_ino,
+                            info.st_size,
+                            info.st_mtime_ns,
+                        ),
                     }
                 )
     return logs
@@ -981,7 +986,7 @@ def cmd_cleanup(args):
                 record("SKIP", item["path"], "no longer exists")
                 continue
             if (
-                (info.st_dev, info.st_ino) != item["id"]
+                (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns) != item["id"]
                 or not stat.S_ISREG(info.st_mode)
                 or info.st_size < LOG_MIN_BYTES
                 or time.time() - info.st_mtime < LOG_MIN_DAYS * DAY
