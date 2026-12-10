@@ -270,6 +270,67 @@ class AgentWorkspacesTest(unittest.TestCase):
         self.assertIn("changed, replaced or open since the plan", out)
         self.assertEqual(log.read_text(), "new writer")
 
+    def old_workspace_with_worktree(self):
+        old = self.home / ".local/spark/agent-workspaces"
+        main = old / "main-task" / "repo"
+        sh("git", "clone", "-q", str(self.remote), str(main))
+        self.commit(main, "base")
+        sh(
+            "git",
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "side",
+            str(old / "side-task" / "wt"),
+            cwd=main,
+        )
+        return old
+
+    def test_migrate_moves_workspaces_and_repairs_worktrees(self):
+        old = self.old_workspace_with_worktree()
+        with (
+            patch.object(aw, "interactive", return_value=True),
+            patch("builtins.input", return_value="yes"),
+        ):
+            out = self.run_main("--root", str(self.root), "migrate")
+        self.assertIn("MOVE   main-task", out)
+        self.assertFalse(old.exists())
+        wt = self.root / "side-task" / "wt"
+        sh("git", "status", cwd=wt)
+        listed = subprocess.run(
+            ["git", "worktree", "list"],
+            cwd=self.root / "main-task" / "repo",
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        self.assertIn(str(wt), listed)
+        self.assertNotIn("prunable", listed)
+
+    def test_migrate_skips_busy_workspace_and_keeps_old_root(self):
+        old = self.old_workspace_with_worktree()
+        busy = {str(old / "side-task" / "wt" / "file")}
+        with (
+            patch.object(aw, "busy_paths", return_value=busy),
+            patch.object(aw, "interactive", return_value=True),
+            patch("builtins.input", return_value="yes"),
+        ):
+            out = self.run_main("--root", str(self.root), "migrate")
+        self.assertIn("SKIP   side-task", out)
+        self.assertTrue((old / "side-task").exists())
+        self.assertTrue((self.root / "main-task").exists())
+
+    def test_migrate_dry_run_moves_nothing(self):
+        old = self.old_workspace_with_worktree()
+        out = self.run_main("--root", str(self.root), "migrate", "--dry-run")
+        self.assertIn("Dry run: nothing moved.", out)
+        self.assertTrue((old / "main-task").exists())
+
+    def test_migrate_without_old_root(self):
+        out = self.run_main("--root", str(self.root), "migrate")
+        self.assertIn("Nothing to migrate", out)
+
     def test_stash_is_unsafe(self):
         ws = self.workspace("stashed")
         repo = ws / "repo"

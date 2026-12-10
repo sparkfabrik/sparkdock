@@ -75,6 +75,11 @@ def default_root():
     return pathlib.Path(os.environ.get(ROOT_ENV) or home() / "sparkfabrik/agents-ws")
 
 
+def old_root():
+    """Where agent workspaces lived before they moved to the default root."""
+    return home() / ".local/spark/agent-workspaces"
+
+
 def state_dir():
     return home() / ".local/state/agent-workspaces"
 
@@ -1021,6 +1026,102 @@ def cmd_keep(args):
     print(f"Cleanup will keep {path}. Remove {path / KEEP_MARKER} to release it.")
 
 
+def rewrite_git_links(top, old, new):
+    """Point worktree links under top from the old root to the new one."""
+    old_prefix, new_prefix = str(old) + "/", str(new) + "/"
+    fixed = 0
+    for cur, dirs, files in os.walk(top):
+        dirs[:] = [d for d in dirs if d not in ("objects", "node_modules")]
+        here = pathlib.Path(cur)
+        for name in files:
+            path = here / name
+            is_link = name == ".git" or (
+                name == "gitdir" and here.parent.name == "worktrees"
+            )
+            if not is_link or path.is_symlink():
+                continue
+            try:
+                text = path.read_text()
+            except (OSError, UnicodeDecodeError):
+                continue
+            if old_prefix in text:
+                path.write_text(text.replace(old_prefix, new_prefix))
+                fixed += 1
+    return fixed
+
+
+def cmd_migrate(args):
+    old, new = old_root(), args.root
+    if old.is_symlink() or not old.is_dir():
+        print(f"Nothing to migrate: {old} does not exist.")
+        return
+    old = pathlib.Path(os.path.realpath(old))
+    if pathlib.Path(os.path.abspath(new)).is_symlink():
+        raise Refuse(f"{new} is a symlink")
+    new = pathlib.Path(os.path.realpath(new))
+    if new == old or new.is_relative_to(old) or old.is_relative_to(new):
+        raise Refuse(f"{new} and {old} overlap")
+    strict = not args.skip_docker_check
+
+    def signals():
+        return busy_paths(old), docker_signal(old, strict)[0]
+
+    def blocker(name, busy, docker):
+        target = new / name
+        if os.path.lexists(target):
+            return f"{target} already exists"
+        users = sorted(p for p in busy if top_name(old, p) == name)
+        if users:
+            return f"process uses {users[0]}"
+        containers = docker.get(name, set()) | docker.get(ALL_WORKSPACES, set())
+        if containers:
+            return f"used by containers: {', '.join(sorted(containers)[:2])}"
+        return None
+
+    names = sorted(p.name for p in old.iterdir())
+    title(f"Move agent workspaces from {old} to {new}")
+    plan, now_busy, now_docker = [], *signals()
+    for name in names:
+        reason = blocker(name, now_busy, now_docker)
+        if reason:
+            print(f"SKIP   {name} ({reason})")
+            continue
+        if args.dry_run:
+            print(f"MOVE   {name}")
+        plan.append(name)
+    if not plan:
+        print("\nNothing to move.")
+        return
+    if args.dry_run:
+        print("\nDry run: nothing moved.")
+        return
+    new.mkdir(parents=True, exist_ok=True)
+    moved = []
+    for name in plan:
+        reason = blocker(name, *signals())
+        if reason:
+            print(f"SKIP   {name} ({reason})")
+            continue
+        shutil.move(str(old / name), str(new / name))
+        moved.append(new / name)
+        print(f"MOVE   {name}")
+    fixed = sum(rewrite_git_links(path, old, new) for path in moved if path.is_dir())
+    for path in moved:
+        if path.is_dir() and not path.is_symlink():
+            for repo in find_repos(path)[0]:
+                git(repo, "worktree", "repair")
+    print()
+    status("Moved", f"{len(moved)} entries, {fixed} worktree links updated")
+    try:
+        old.rmdir()
+        status("Removed", str(old))
+    except OSError:
+        left = len(list(old.iterdir()))
+        status(
+            "Kept", f"{old}: {left} entries left, run migrate again once they are idle"
+        )
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="sf-harness-agent-workspaces",
@@ -1036,11 +1137,22 @@ def main(argv=None):
         ("status", "every workspace with its verdict and reason"),
         ("cleanup", "delete idle, fully pushed workspaces after confirmation"),
         ("keep", "mark a workspace so cleanup never removes it"),
+        ("migrate", "move workspaces from ~/.local/spark/agent-workspaces here"),
     )
     for name, helptext in commands:
         cmd = sub.add_parser(name, help=helptext)
         if name == "keep":
             cmd.add_argument("name", help="workspace directory name")
+            continue
+        if name == "migrate":
+            cmd.add_argument(
+                "--dry-run", action="store_true", help="print the plan, move nothing"
+            )
+            cmd.add_argument(
+                "--skip-docker-check",
+                action="store_true",
+                help="proceed when Docker is installed but unreachable",
+            )
             continue
         cmd.add_argument(
             "--quiet-days",
@@ -1075,6 +1187,10 @@ def main(argv=None):
         return
     args = parser.parse_args(argv)
     root = args.root or default_root()
+    if args.command == "migrate":
+        args.root = root
+        cmd_migrate(args)
+        return
     if pathlib.Path(os.path.abspath(root)).is_symlink():
         raise Refuse(f"{root} is a symlink")
     if not root.is_dir():
