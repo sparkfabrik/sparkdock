@@ -2,7 +2,7 @@
 """Report on and safely clean up agent workspaces.
 
 Agents put the clones and worktrees of each task in
-~/sparkfabrik/agents-ws/<task>/ (SPARKDOCK_AGENT_WORKSPACES overrides
+~/sparkfabrik/agents-ws/<project>-<task>/ (SPARKDOCK_AGENT_WORKSPACES overrides
 the directory). A workspace is removed only when no process, container, recent
 agent transcript, config reference or keep marker uses it, and every git
 repository inside is clean, stashless and fully pushed. macOS and Linux.
