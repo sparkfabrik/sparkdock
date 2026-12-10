@@ -441,6 +441,8 @@ Agents keep the clones and worktrees of each task in `~/sparkfabrik/agents-ws/<p
 
 "Pushed" means reachable from the local remote-tracking refs: a branch deleted on the server after the last fetch still counts as pushed. Gitignored files, such as `.env` or a local database, are deleted with their workspace. Tags are not checked, because release tags fetched from upstream often sit on no branch, so a tag that exists only locally is lost with its workspace.
 
+Symlinks in the home directory that lead to the root, and a root given as a symlink, count as the root: transcripts, references and Docker mounts that name those paths mark the workspace as in use.
+
 Keep cleanup conservative: a new signal may only keep more workspaces, never delete more.
 
 ## Git Workflow

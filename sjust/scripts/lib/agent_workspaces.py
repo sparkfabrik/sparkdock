@@ -58,6 +58,8 @@ DELETE, BUSY, RECENT, PROTECTED, UNSAFE = (
     "protected",
     "unsafe",
 )
+# Paths that reach the root through a symlink, besides those found in home.
+EXTRA_ALIASES = []
 # Docker key for a container that mounts the root or one of its ancestors.
 ALL_WORKSPACES = "\0all"
 VERDICT_ORDER = [DELETE, BUSY, RECENT, PROTECTED, UNSAFE]
@@ -210,16 +212,18 @@ def workspace_names(root):
     return sorted(p.name for p in root.iterdir() if p.is_dir() or p.is_symlink())
 
 
-def path_pattern(root, names):
-    """Regex capturing a workspace name after root, written absolute or from home.
+def path_pattern(root, names, aliases=()):
+    """Regex capturing a workspace name after root or an alias, absolute or from home.
 
     It matches only existing names, longest first, followed by a path or text
     boundary, so names with spaces or Unicode are captured whole.
     """
-    heads = [re.escape(str(root))]
-    if root.is_relative_to(home()):
-        tail = re.escape(str(root.relative_to(home())))
-        heads += [r"~/" + tail, r"\$HOME/" + tail, r"\$\{HOME\}/" + tail]
+    heads = []
+    for base in [root, *map(pathlib.Path, aliases)]:
+        heads.append(re.escape(str(base)))
+        if base.is_relative_to(home()):
+            tail = re.escape(str(base.relative_to(home())))
+            heads += [r"~/" + tail, r"\$HOME/" + tail, r"\$\{HOME\}/" + tail]
     alts = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
     return re.compile(
         "(?:"
@@ -235,9 +239,9 @@ def mentioned_names(pattern, text):
     return set(pattern.findall(text))
 
 
-def transcript_mentions(root, now, names):
+def transcript_mentions(root, now, names, aliases=()):
     """Map workspace name -> agent transcripts from the last day that mention it."""
-    pattern = path_pattern(root, names)
+    pattern = path_pattern(root, names, aliases)
     mentions, scanned, surveys = {}, 0, 0
     for base in transcript_dirs():
         if not base.is_dir():
@@ -264,7 +268,7 @@ def transcript_mentions(root, now, names):
     return mentions, scanned, surveys
 
 
-def docker_users(root):
+def docker_users(root, aliases=()):
     """Map workspace name -> containers using it. Returns (map, count, error)."""
     if not shutil.which("docker"):
         return {}, 0, None
@@ -291,7 +295,13 @@ def docker_users(root):
             source = source.removeprefix("/host_mnt")
             if not source:
                 continue
-            if root.is_relative_to(source):
+            for alias in aliases:
+                if source == alias or source.startswith(alias + "/"):
+                    source = str(root) + source[len(alias) :]
+                    break
+            if root.is_relative_to(source) or any(
+                pathlib.Path(alias).is_relative_to(source) for alias in aliases
+            ):
                 users.setdefault(ALL_WORKSPACES, set()).add(label)
                 continue
             name = top_name(root, source)
@@ -300,9 +310,40 @@ def docker_users(root):
     return users, len(container_ids), None
 
 
-def references(root, names):
+def home_symlinks(root):
+    """(path, target) for symlinks in home, four levels deep, outside root."""
+    links = []
+    for cur, dirs, files in os.walk(home()):
+        here = pathlib.Path(cur)
+        depth = len(here.relative_to(home()).parts)
+        for entry in dirs + files:
+            path = here / entry
+            if path.is_symlink():
+                links.append((path, pathlib.Path(os.path.realpath(path))))
+        dirs[:] = [
+            d
+            for d in dirs
+            if depth < 4
+            and d not in SKIP_WALK
+            and d not in ("Library",)
+            and here / d != root
+        ]
+    return links
+
+
+def root_aliases(root, links):
+    """Paths that reach root through a symlink to it or to one of its ancestors."""
+    aliases = set(EXTRA_ALIASES)
+    for path, target in links:
+        if root == target or root.is_relative_to(target):
+            aliases.add(str(path / root.relative_to(target)))
+    aliases.discard(str(root))
+    return sorted(aliases)
+
+
+def references(root, names, aliases=(), links=()):
     """Map workspace name -> config files, crontab lines or symlinks that point into it."""
-    pattern = path_pattern(root, names)
+    pattern = path_pattern(root, names, aliases)
     refs = {}
 
     def scan_text(text, origin):
@@ -324,23 +365,10 @@ def references(root, names):
                     continue
     if shutil.which("crontab"):
         scan_text(run(["crontab", "-l"]).stdout, "crontab")
-    for cur, dirs, files in os.walk(home()):
-        here = pathlib.Path(cur)
-        depth = len(here.relative_to(home()).parts)
-        for entry in dirs + files:
-            path = here / entry
-            if path.is_symlink():
-                name = top_name(root, os.path.realpath(path))
-                if name:
-                    refs.setdefault(name, set()).add(f"symlink {path}")
-        dirs[:] = [
-            d
-            for d in dirs
-            if depth < 4
-            and d not in SKIP_WALK
-            and d not in ("Library",)
-            and here / d != root
-        ]
+    for path, target in links:
+        name = top_name(root, target)
+        if name:
+            refs.setdefault(name, set()).add(f"symlink {path}")
     return refs
 
 
@@ -650,8 +678,8 @@ def find_logs(root, now):
     return logs
 
 
-def docker_signal(root, strict):
-    users, containers, error = docker_users(root)
+def docker_signal(root, strict, aliases=()):
+    users, containers, error = docker_users(root, aliases)
     if error and strict:
         raise Refuse(
             f"Docker is installed but unreachable ({error}). Start it, or pass --skip-docker-check."
@@ -661,10 +689,14 @@ def docker_signal(root, strict):
 
 def gather_signals(root, now, strict):
     names = workspace_names(root)
-    signals = {"busy": busy_paths(root)}
-    signals["transcripts"], scanned, surveys = transcript_mentions(root, now, names)
-    signals["docker"], containers, error = docker_signal(root, strict)
-    signals["refs"] = references(root, names)
+    links = home_symlinks(root)
+    aliases = root_aliases(root, links)
+    signals = {"busy": busy_paths(root), "aliases": aliases}
+    signals["transcripts"], scanned, surveys = transcript_mentions(
+        root, now, names, aliases
+    )
+    signals["docker"], containers, error = docker_signal(root, strict, aliases)
+    signals["refs"] = references(root, names, aliases, links)
     docker_note = error or (
         f"{containers} containers inspected"
         if shutil.which("docker")
@@ -681,6 +713,7 @@ def gather_signals(root, now, strict):
             "references",
             f"{len(signals['refs'])} workspaces referenced from config or symlinks",
         ),
+        ("aliases", ", ".join(aliases) or "none"),
     ]
     return signals
 
@@ -918,7 +951,7 @@ def cmd_cleanup(args):
     def refresh():
         """Re-read processes and containers right before each removal."""
         fresh["busy"] = busy_paths(root)
-        fresh["docker"] = docker_signal(root, strict)[0]
+        fresh["docker"] = docker_signal(root, strict, fresh["aliases"])[0]
 
     removed_kb, mains, owners = 0, set(), {}
     with open(log_path, "w") as log:
@@ -1210,7 +1243,7 @@ def main(argv=None):
         return
     legacy_notice()
     if pathlib.Path(os.path.abspath(root)).is_symlink():
-        raise Refuse(f"{root} is a symlink")
+        EXTRA_ALIASES.append(os.path.abspath(root))
     if not root.is_dir():
         print(f"No agent workspaces yet: {root} does not exist.")
         return

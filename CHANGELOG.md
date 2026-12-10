@@ -279,6 +279,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `sf-harness-agent-workspaces` accepts a root reached through a symlink and treats paths through symlinks to the root as the root
 - The Sparkdock shell keeps an SSH agent forwarded with `ssh -A` instead of starting an empty one
 - Shells started from another shell (`zsh`, `exec zsh`, tmux or Herdr panes) load Sparkdock's oh-my-zsh setup again; it no longer exports `ZSH`
 - fzf key bindings and completion load on Linux too, through `fzf --zsh` or the package's files, unless atuin or fzf already owns Ctrl-R
