@@ -1033,12 +1033,13 @@ def legacy_notice():
         return
     count = len(list(old.iterdir()))
     if not count:
-        print(f"Note: {old} is empty and can be removed.\n")
+        print(f"Warning: {old} is empty and can be removed.\n")
         return
+    runner = "sjust" if platform.system() == "Darwin" else "ajust"
     print(
-        f"Note: {old}, the previous location, still holds {count} entries.\n"
-        "Move them with 'sf-harness-agent-workspaces migrate', or delete the "
-        "directory if nothing in it is useful.\n"
+        f"Warning: {old}, the previous location, still holds {count} entries.\n"
+        f"Move them with '{runner} sf-harness-agent-workspaces migrate', or delete "
+        "the directory if nothing in it is useful.\n"
     )
 
 
