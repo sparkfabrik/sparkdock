@@ -431,7 +431,7 @@ The upstream repo provides `config/catalog.json` with short human-friendly descr
 
 ## Agent Workspaces
 
-Agents keep the clones and worktrees of each task in `~/agent-workspaces/<task>/`, as the SparkFabrik managed settings tell them; `SPARKDOCK_AGENT_WORKSPACES` points the commands at another directory. `sjust/scripts/lib/agent_workspaces.py` backs the shared recipe `sf-harness-agent-workspaces <command>` in `sjust/recipes/shared/21-agent-workspaces.just`, so it runs under `sjust` and `ajust`; without a command it prints help.
+Agents keep the clones and worktrees of each task in `~/sparkfabrik/agents-ws/<task>/`, as the SparkFabrik managed settings tell them; `SPARKDOCK_AGENT_WORKSPACES` points the commands at another directory. `sjust/scripts/lib/agent_workspaces.py` backs the shared recipe `sf-harness-agent-workspaces <command>` in `sjust/recipes/shared/21-agent-workspaces.just`, so it runs under `sjust` and `ajust`; without a command it prints help.
 
 - `status [--only safe|busy|protected|unsafe]` and `size` report every workspace with a verdict and its reason.
 - `cleanup [--dry-run] [--include-caches] [--include-logs]` deletes a workspace only when no process, container, agent transcript from the last day, config reference or `.agent-workspace-keep` marker uses it, nothing in it changed for 3 days, and every git repository inside is clean, stashless and pushed. It needs a terminal to confirm, re-checks each path before removal and logs to `~/.local/state/agent-workspaces/`.

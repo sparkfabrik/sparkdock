@@ -39,7 +39,7 @@ class AgentWorkspacesTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         base = Path(os.path.realpath(tmp.name))
         self.home = base / "home"
-        self.root = self.home / "agent-workspaces"
+        self.root = self.home / "sparkfabrik/agents-ws"
         self.root.mkdir(parents=True)
         self.remote = base / "remote.git"
         sh("git", "init", "-q", "--bare", str(self.remote))
