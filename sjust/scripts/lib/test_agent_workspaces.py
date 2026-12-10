@@ -327,6 +327,11 @@ class AgentWorkspacesTest(unittest.TestCase):
         self.assertIn("Dry run: nothing moved.", out)
         self.assertTrue((old / "main-task").exists())
 
+    def test_status_reports_previous_location(self):
+        self.old_workspace_with_worktree()
+        out = self.run_main("--root", str(self.root), "status")
+        self.assertIn("the previous location, still holds 2 entries", out)
+
     def test_migrate_without_old_root(self):
         out = self.run_main("--root", str(self.root), "migrate")
         self.assertIn("Nothing to migrate", out)

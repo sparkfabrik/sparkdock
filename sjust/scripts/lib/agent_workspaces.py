@@ -1026,6 +1026,22 @@ def cmd_keep(args):
     print(f"Cleanup will keep {path}. Remove {path / KEEP_MARKER} to release it.")
 
 
+def legacy_notice():
+    """Tell the user about workspaces left in the previous location."""
+    old = old_root()
+    if old.is_symlink() or not old.is_dir():
+        return
+    count = len(list(old.iterdir()))
+    if not count:
+        print(f"Note: {old} is empty and can be removed.\n")
+        return
+    print(
+        f"Note: {old}, the previous location, still holds {count} entries.\n"
+        "Move them with 'sf-harness-agent-workspaces migrate', or delete the "
+        "directory if nothing in it is useful.\n"
+    )
+
+
 def rewrite_git_links(top, old, new):
     """Point worktree links under top from the old root to the new one."""
     old_prefix, new_prefix = str(old) + "/", str(new) + "/"
@@ -1191,6 +1207,7 @@ def main(argv=None):
         args.root = root
         cmd_migrate(args)
         return
+    legacy_notice()
     if pathlib.Path(os.path.abspath(root)).is_symlink():
         raise Refuse(f"{root} is a symlink")
     if not root.is_dir():

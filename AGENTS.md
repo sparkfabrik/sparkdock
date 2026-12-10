@@ -436,6 +436,7 @@ Agents keep the clones and worktrees of each task in `~/sparkfabrik/agents-ws/<t
 - `status [--only safe|busy|protected|unsafe]` and `size` report every workspace with a verdict and its reason.
 - `cleanup [--dry-run] [--include-caches] [--include-logs]` deletes a workspace only when no process, container, agent transcript from the last day, config reference or `.agent-workspace-keep` marker uses it, nothing in it changed for 3 days, and every git repository inside is clean, stashless and pushed. It needs a terminal to confirm, re-checks each path before removal and logs to `~/.local/state/agent-workspaces/`.
 - `keep <name>` writes the marker.
+- Every other command reports entries left in the previous location and suggests `migrate` or deleting it.
 - `migrate [--dry-run]` moves workspaces from the previous location, `~/.local/spark/agent-workspaces/`, into the current one, skipping any that a process or container uses or whose name already exists there. It updates worktree links between moved repositories, runs `git worktree repair` and removes the old directory once it is empty.
 
 "Pushed" means reachable from the local remote-tracking refs: a branch deleted on the server after the last fetch still counts as pushed. Gitignored files, such as `.env` or a local database, are deleted with their workspace. Tags are not checked, because release tags fetched from upstream often sit on no branch, so a tag that exists only locally is lost with its workspace.
