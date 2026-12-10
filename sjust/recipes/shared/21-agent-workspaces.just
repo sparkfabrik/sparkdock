@@ -1,7 +1,7 @@
 # vim: set ft=make :
 
 # Agent workspaces: the per-task clones and worktrees agents keep in
-# ~/.local/spark/agent-workspaces (SPARKDOCK_AGENT_WORKSPACES overrides it).
+# ~/agent-workspaces (SPARKDOCK_AGENT_WORKSPACES overrides it).
 
 _agent_workspaces_py := clean(source_directory() / "../../..") / "sjust/scripts/lib/agent_workspaces.py"
 

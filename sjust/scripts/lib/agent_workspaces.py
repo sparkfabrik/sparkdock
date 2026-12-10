@@ -2,7 +2,7 @@
 """Report on and safely clean up agent workspaces.
 
 Agents put the clones and worktrees of each task in
-~/.local/spark/agent-workspaces/<task>/ (SPARKDOCK_AGENT_WORKSPACES overrides
+~/agent-workspaces/<task>/ (SPARKDOCK_AGENT_WORKSPACES overrides
 the directory). A workspace is removed only when no process, container, recent
 agent transcript, config reference or keep marker uses it, and every git
 repository inside is clean, stashless and fully pushed. macOS and Linux.
@@ -72,9 +72,7 @@ def home():
 
 
 def default_root():
-    return pathlib.Path(
-        os.environ.get(ROOT_ENV) or home() / ".local/spark/agent-workspaces"
-    )
+    return pathlib.Path(os.environ.get(ROOT_ENV) or home() / "agent-workspaces")
 
 
 def state_dir():

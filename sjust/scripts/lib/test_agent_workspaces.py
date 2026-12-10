@@ -39,7 +39,7 @@ class AgentWorkspacesTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         base = Path(os.path.realpath(tmp.name))
         self.home = base / "home"
-        self.root = self.home / ".local/spark/agent-workspaces"
+        self.root = self.home / "agent-workspaces"
         self.root.mkdir(parents=True)
         self.remote = base / "remote.git"
         sh("git", "init", "-q", "--bare", str(self.remote))
@@ -66,7 +66,14 @@ class AgentWorkspacesTest(unittest.TestCase):
         sh("git", "add", ".", cwd=repo)
         sh("git", "commit", "-q", "-m", name, cwd=repo)
         if pushed:
-            sh("git", "push", "-q", "origin", f"HEAD:refs/heads/{name.replace(' ', '-')}", cwd=repo)
+            sh(
+                "git",
+                "push",
+                "-q",
+                "origin",
+                f"HEAD:refs/heads/{name.replace(' ', '-')}",
+                cwd=repo,
+            )
             sh("git", "fetch", "-q", "origin", cwd=repo)
         age(self.root / name)
         return self.root / name
