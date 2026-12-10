@@ -3,6 +3,7 @@
 import contextlib
 import importlib.util
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -16,6 +17,7 @@ SCRIPT = Path(__file__).resolve().parent / "agent_workspaces.py"
 spec = importlib.util.spec_from_file_location("agent_workspaces", SCRIPT)
 aw = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(aw)
+REAL_DOCKER_USERS = aw.docker_users
 
 OLD = time.time() - 10 * aw.DAY
 
@@ -64,7 +66,7 @@ class AgentWorkspacesTest(unittest.TestCase):
         sh("git", "add", ".", cwd=repo)
         sh("git", "commit", "-q", "-m", name, cwd=repo)
         if pushed:
-            sh("git", "push", "-q", "origin", f"HEAD:refs/heads/{name}", cwd=repo)
+            sh("git", "push", "-q", "origin", f"HEAD:refs/heads/{name.replace(' ', '-')}", cwd=repo)
             sh("git", "fetch", "-q", "origin", cwd=repo)
         age(self.root / name)
         return self.root / name
@@ -189,6 +191,77 @@ class AgentWorkspacesTest(unittest.TestCase):
         transcripts.mkdir(parents=True)
         (transcripts / "s.jsonl").write_text(f'{{"cwd": "{self.root}/pushed/repo"}}')
         self.assertEqual(self.verdicts(), {"pushed": aw.BUSY})
+
+    def test_transcript_names_with_spaces_match_whole(self):
+        self.workspace("fix")
+        self.workspace("fix login")
+        transcripts = self.home / ".claude/projects/p"
+        transcripts.mkdir(parents=True)
+        (transcripts / "s.jsonl").write_text(f'{{"cwd": "{self.root}/fix login/repo"}}')
+        self.assertEqual(self.verdicts(), {"fix": aw.DELETE, "fix login": aw.BUSY})
+
+    def test_container_mounting_an_ancestor_marks_every_workspace_busy(self):
+        def fake_run(cmd, timeout=60):
+            if cmd[:2] == ["docker", "ps"]:
+                return subprocess.CompletedProcess(cmd, 0, "abc\n", "")
+            item = {
+                "Name": "/dev",
+                "State": {"Running": True},
+                "Mounts": [{"Source": str(self.home)}],
+            }
+            return subprocess.CompletedProcess(cmd, 0, json.dumps([item]), "")
+
+        with (
+            patch.object(aw.shutil, "which", return_value="/usr/bin/docker"),
+            patch.object(aw, "run", side_effect=fake_run),
+        ):
+            users, _count, _error = REAL_DOCKER_USERS(self.root)
+        self.assertEqual(users, {aw.ALL_WORKSPACES: {"dev (running)"}})
+        self.workspace("pushed")
+        with patch.object(aw, "docker_users", return_value=(users, 1, None)):
+            self.assertEqual(self.verdicts(), {"pushed": aw.BUSY})
+
+    def confirm_then(self, action):
+        def fake_confirm(_question):
+            action()
+            return True
+
+        return patch.object(aw, "confirm", side_effect=fake_confirm)
+
+    def test_cache_is_kept_when_workspace_is_marked_after_the_plan(self):
+        ws = self.workspace("unpushed", pushed=False)
+        (ws / "repo/.gitignore").write_text("node_modules/\n")
+        cache = ws / "repo/node_modules"
+        cache.mkdir()
+        (cache / "blob").write_bytes(os.urandom(2 * 1024 * 1024))
+        age(ws)
+        with (
+            patch.object(aw, "interactive", return_value=True),
+            self.confirm_then(lambda: (ws / aw.KEEP_MARKER).touch()),
+        ):
+            out = self.run_main("--root", str(self.root), "cleanup", "--include-caches")
+        self.assertIn("SKIP", out)
+        self.assertTrue(cache.exists())
+
+    def test_log_replaced_after_the_plan_is_kept(self):
+        log = self.root / "agent.log"
+        log.write_text("old")
+        long_ago = time.time() - 40 * aw.DAY
+        age(log, long_ago)
+
+        def replace():
+            log.unlink()
+            log.write_text("new writer")
+            age(log, long_ago)
+
+        with (
+            patch.object(aw, "LOG_MIN_BYTES", 1),
+            patch.object(aw, "interactive", return_value=True),
+            self.confirm_then(replace),
+        ):
+            out = self.run_main("--root", str(self.root), "cleanup", "--include-logs")
+        self.assertIn("changed, replaced or open since the plan", out)
+        self.assertEqual(log.read_text(), "new writer")
 
     def test_stash_is_unsafe(self):
         ws = self.workspace("stashed")

@@ -58,6 +58,8 @@ DELETE, BUSY, RECENT, PROTECTED, UNSAFE = (
     "protected",
     "unsafe",
 )
+# Docker key for a container that mounts the root or one of its ancestors.
+ALL_WORKSPACES = "\0all"
 VERDICT_ORDER = [DELETE, BUSY, RECENT, PROTECTED, UNSAFE]
 
 
@@ -201,22 +203,38 @@ def busy_paths(root):
     return found
 
 
-def path_pattern(root):
-    """Regex capturing the workspace name after root, written absolute or from home."""
+def workspace_names(root):
+    return sorted(p.name for p in root.iterdir() if p.is_dir() or p.is_symlink())
+
+
+def path_pattern(root, names):
+    """Regex capturing a workspace name after root, written absolute or from home.
+
+    It matches only existing names, longest first, followed by a path or text
+    boundary, so names with spaces or Unicode are captured whole.
+    """
     heads = [re.escape(str(root))]
     if root.is_relative_to(home()):
         tail = re.escape(str(root.relative_to(home())))
         heads += [r"~/" + tail, r"\$HOME/" + tail, r"\$\{HOME\}/" + tail]
-    return re.compile("(?:" + "|".join(heads) + r")/([A-Za-z0-9._@+-]+)")
+    alts = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+    return re.compile(
+        "(?:"
+        + "|".join(heads)
+        + r")/("
+        + (alts or "(?!)")
+        + r")"
+        + r"(?![^/\s\"'`\\,;:.)\]}>|])"
+    )
 
 
 def mentioned_names(pattern, text):
-    return {m.rstrip(".") for m in pattern.findall(text)} - {""}
+    return set(pattern.findall(text))
 
 
-def transcript_mentions(root, now):
+def transcript_mentions(root, now, names):
     """Map workspace name -> agent transcripts from the last day that mention it."""
-    pattern = path_pattern(root)
+    pattern = path_pattern(root, names)
     mentions, scanned, surveys = {}, 0, 0
     for base in transcript_dirs():
         if not base.is_dir():
@@ -267,15 +285,21 @@ def docker_users(root):
         labels = (item.get("Config") or {}).get("Labels") or {}
         sources.append(labels.get("com.docker.compose.project.working_dir", ""))
         for source in sources:
-            name = top_name(root, source.removeprefix("/host_mnt"))
+            source = source.removeprefix("/host_mnt")
+            if not source:
+                continue
+            if root.is_relative_to(source):
+                users.setdefault(ALL_WORKSPACES, set()).add(label)
+                continue
+            name = top_name(root, source)
             if name:
                 users.setdefault(name, set()).add(label)
     return users, len(container_ids), None
 
 
-def references(root):
+def references(root, names):
     """Map workspace name -> config files, crontab lines or symlinks that point into it."""
-    pattern = path_pattern(root)
+    pattern = path_pattern(root, names)
     refs = {}
 
     def scan_text(text, origin):
@@ -322,8 +346,11 @@ def references(root):
 
 def walk_dir(path):
     """Newest file mtime outside caches, whether a mount point is inside, unreadable dirs."""
-    newest = path.lstat().st_mtime
-    device = path.lstat().st_dev
+    info = path.lstat()
+    newest = info.st_mtime
+    device = path.parent.lstat().st_dev
+    if info.st_dev != device:
+        return newest, True, []
     mount = False
     unreadable = []
     for cur, dirs, files in os.walk(
@@ -491,8 +518,9 @@ def analyze(root, name, signals, quiet_days, now):
         more = f" (+{len(users) - 1})" if len(users) > 1 else ""
         entry.update(verdict=BUSY, reason=f"process uses {users[0]}{more}")
         return entry
-    if name in signals["docker"]:
-        containers = sorted(signals["docker"][name])
+    docker = signals["docker"]
+    containers = sorted(docker.get(name, set()) | docker.get(ALL_WORKSPACES, set()))
+    if containers:
         running = sum(1 for c in containers if c.endswith("(running)"))
         names = ", ".join(c.split(" ")[0] for c in containers[:2])
         more = ", …" if len(containers) > 2 else ""
@@ -585,6 +613,15 @@ def find_caches(entries, quiet_days):
     return [c for c in caches if c["kb"] > 1024]
 
 
+def cache_still_eligible(entry, quiet_days):
+    """Re-check before removing caches: the owner must not have become busy or protected."""
+    if entry["age_days"] < quiet_days:
+        return False
+    return entry["verdict"] in (UNSAFE, DELETE) or entry["reason"].startswith(
+        "no git repo"
+    )
+
+
 def find_logs(root, now):
     logs = []
     for path in root.iterdir():
@@ -599,20 +636,27 @@ def find_logs(root, now):
                         "path": str(path),
                         "kb": info.st_size // 1024,
                         "age_days": (now - info.st_mtime) / DAY,
+                        "id": (info.st_dev, info.st_ino),
                     }
                 )
     return logs
 
 
-def gather_signals(root, now, strict):
-    signals = {"busy": busy_paths(root)}
-    signals["transcripts"], scanned, surveys = transcript_mentions(root, now)
-    signals["docker"], containers, error = docker_users(root)
+def docker_signal(root, strict):
+    users, containers, error = docker_users(root)
     if error and strict:
         raise Refuse(
             f"Docker is installed but unreachable ({error}). Start it, or pass --skip-docker-check."
         )
-    signals["refs"] = references(root)
+    return users, containers, error
+
+
+def gather_signals(root, now, strict):
+    names = workspace_names(root)
+    signals = {"busy": busy_paths(root)}
+    signals["transcripts"], scanned, surveys = transcript_mentions(root, now, names)
+    signals["docker"], containers, error = docker_signal(root, strict)
+    signals["refs"] = references(root, names)
     docker_note = error or (
         f"{containers} containers inspected"
         if shutil.which("docker")
@@ -636,7 +680,7 @@ def gather_signals(root, now, strict):
 def scan(root, quiet_days, strict):
     now = time.time()
     signals = gather_signals(root, now, strict)
-    names = sorted(p.name for p in root.iterdir() if p.is_dir() or p.is_symlink())
+    names = workspace_names(root)
     with ThreadPoolExecutor(8) as pool:
         entries = list(
             pool.map(lambda n: analyze(root, n, signals, quiet_days, now), names)
@@ -860,8 +904,15 @@ def cmd_cleanup(args):
 
     log_path = state_dir() / f"cleanup-{datetime.datetime.now():%Y%m%d-%H%M%S}.log"
     print(f"\nRe-checking every path before removal. Log: {log_path}")
-    fresh = gather_signals(root, time.time(), strict=not args.skip_docker_check)
-    removed_kb, mains = 0, set()
+    strict = not args.skip_docker_check
+    fresh = gather_signals(root, time.time(), strict)
+
+    def refresh():
+        """Re-read processes and containers right before each removal."""
+        fresh["busy"] = busy_paths(root)
+        fresh["docker"] = docker_signal(root, strict)[0]
+
+    removed_kb, mains, owners = 0, set(), {}
     with open(log_path, "w") as log:
 
         def record(action, path, detail=""):
@@ -872,6 +923,7 @@ def cmd_cleanup(args):
 
         for planned in plan:
             guard(root, planned["path"])
+            refresh()
             again = analyze(root, planned["name"], fresh, args.quiet_days, time.time())
             if again["verdict"] != DELETE:
                 record(
@@ -900,11 +952,14 @@ def cmd_cleanup(args):
         for cache in caches:
             guard(root, cache["path"])
             owner = cache["owner"]
-            if (
-                any(top_name(root, p) == owner for p in fresh["busy"])
-                or owner in fresh["docker"]
-            ):
-                record("SKIP", cache["path"], "workspace now in use")
+            if owner not in owners:
+                refresh()
+                again = analyze(root, owner, fresh, args.quiet_days, time.time())
+                owners[owner] = (
+                    again if cache_still_eligible(again, args.quiet_days) else None
+                )
+            if owners[owner] is None:
+                record("SKIP", cache["path"], "workspace now in use or protected")
                 continue
             cache_path = pathlib.Path(cache["path"])
             if git(cache_path.parent, "check-ignore", "-q", cache_path.name).returncode:
@@ -919,6 +974,21 @@ def cmd_cleanup(args):
             record("DEL", cache["path"], human(cache["kb"]))
         for item in logs if args.include_logs else []:
             guard(root, item["path"])
+            fresh["busy"] = busy_paths(root)
+            try:
+                info = os.lstat(item["path"])
+            except OSError:
+                record("SKIP", item["path"], "no longer exists")
+                continue
+            if (
+                (info.st_dev, info.st_ino) != item["id"]
+                or not stat.S_ISREG(info.st_mode)
+                or info.st_size < LOG_MIN_BYTES
+                or time.time() - info.st_mtime < LOG_MIN_DAYS * DAY
+                or item["path"] in fresh["busy"]
+            ):
+                record("SKIP", item["path"], "changed, replaced or open since the plan")
+                continue
             os.unlink(item["path"])
             removed_kb += item["kb"]
             record("DEL", item["path"], human(item["kb"]))
