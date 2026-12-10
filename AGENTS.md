@@ -431,11 +431,11 @@ The upstream repo provides `config/catalog.json` with short human-friendly descr
 
 ## Agent Workspaces
 
-Agents keep the clones and worktrees of each task in `~/.local/spark/agent-workspaces/<task>/`, as the SparkFabrik managed settings tell them; `SPARKDOCK_AGENT_WORKSPACES` points the commands at another directory. `sjust/scripts/lib/agent_workspaces.py` backs the shared recipes in `sjust/recipes/shared/21-agent-workspaces.just`, so they run under `sjust` and `ajust`.
+Agents keep the clones and worktrees of each task in `~/.local/spark/agent-workspaces/<task>/`, as the SparkFabrik managed settings tell them; `SPARKDOCK_AGENT_WORKSPACES` points the commands at another directory. `sjust/scripts/lib/agent_workspaces.py` backs the shared recipe `sf-harness-agent-workspaces <command>` in `sjust/recipes/shared/21-agent-workspaces.just`, so it runs under `sjust` and `ajust`; without a command it prints help.
 
-- `agent-workspaces-status [--only safe|busy|protected|unsafe]` and `agent-workspaces-size` report every workspace with a verdict and its reason.
-- `agent-workspaces-cleanup [--dry-run] [--include-caches] [--include-logs]` deletes a workspace only when no process, container, agent transcript from the last day, config reference or `.agent-workspace-keep` marker uses it, nothing in it changed for 3 days, and every git repository inside is clean, stashless and pushed. It needs a terminal to confirm, re-checks each path before removal and logs to `~/.local/state/agent-workspaces/`.
-- `agent-workspaces-keep <name>` writes the marker.
+- `status [--only safe|busy|protected|unsafe]` and `size` report every workspace with a verdict and its reason.
+- `cleanup [--dry-run] [--include-caches] [--include-logs]` deletes a workspace only when no process, container, agent transcript from the last day, config reference or `.agent-workspace-keep` marker uses it, nothing in it changed for 3 days, and every git repository inside is clean, stashless and pushed. It needs a terminal to confirm, re-checks each path before removal and logs to `~/.local/state/agent-workspaces/`.
+- `keep <name>` writes the marker.
 
 "Pushed" means reachable from the local remote-tracking refs: a branch deleted on the server after the last fetch still counts as pushed. Gitignored files, such as `.env` or a local database, are deleted with their workspace. Tags are not checked, because release tags fetched from upstream often sit on no branch, so a tag that exists only locally is lost with its workspace.
 

@@ -950,7 +950,7 @@ def cmd_keep(args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        prog="agent-workspaces",
+        prog="sf-harness-agent-workspaces",
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -996,6 +996,10 @@ def main(argv=None):
                 action="store_true",
                 help="proceed when Docker is installed but unreachable",
             )
+    argv = sys.argv[1:] if argv is None else argv
+    if not argv:
+        parser.print_help()
+        return
     args = parser.parse_args(argv)
     root = args.root or default_root()
     if pathlib.Path(os.path.abspath(root)).is_symlink():
