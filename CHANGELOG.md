@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Added `sjust ssh-keys-audit` (also `ajust` on Linux), which lists the SSH keys in `~/.ssh`, in `~/.ssh/config` and in the SSH agent with their algorithm, length and passphrase state, warns about RSA keys below 3072 bits, DSA keys and private keys without a passphrase, and suggests ECDSA P-384 in place of RSA
+- Added `sjust sec-ssh-keys-audit` (also `ajust` on Linux), in the new `security` group,, which lists the SSH keys in `~/.ssh`, in `~/.ssh/config` and in the SSH agent with their algorithm, length and passphrase state, warns about RSA keys below 3072 bits, DSA keys and private keys without a passphrase, and suggests ECDSA P-384 in place of RSA
 - `sjust sf-harness-agent-workspaces` (also `ajust` on Linux) reports on agent workspaces in `~/sparkfabrik/agents-ws` and deletes only idle ones whose git work is pushed, after confirmation, and moves them from `~/.local/spark/agent-workspaces`
 - `sjust shell-ssh-keychain-enable` and `shell-ssh-keychain-disable` add and remove `AddKeysToAgent` and `UseKeychain` in `~/.ssh/config` on macOS, so keys load from the Keychain into the session agent; `sparkdock` asks about it once and `sjust shell-info` shows its state
 - The Sparkdock shell config loads the `aws` and `spark-http-proxy` completions when they are installed, and the fs-cli functions with `SPARKDOCK_ENABLE_FSCLI=1`

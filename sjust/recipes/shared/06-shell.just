@@ -110,13 +110,6 @@ shell-disable:
     echo "💡 Backup saved to ${BACKUP_FILE}"
     echo "💡 Run 'source ~/.zshrc' or restart your terminal to deactivate"
 
-# Review SSH keys in ~/.ssh, ~/.ssh/config and the agent, printing warnings only (--json for JSON).
-[group('shell')]
-[no-exit-message]
-[positional-arguments]
-ssh-keys-audit *args:
-    @python3 "{{_sparkdock_root}}/sjust/scripts/lib/ssh_keys_audit.py" "$@"
-
 # Load SSH key passphrases from the macOS Keychain into the session agent.
 [group('shell')]
 shell-ssh-keychain-enable:

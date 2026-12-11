@@ -650,7 +650,7 @@ def main(argv=None, environ=None, runner=run_command, which=shutil.which, out=No
     out = out or sys.stdout
     environ = os.environ if environ is None else environ
     parser = Parser(
-        prog="ssh-keys-audit",
+        prog="sec-ssh-keys-audit",
         description="Review the SSH keys in ~/.ssh, ~/.ssh/config and the SSH agent.",
         epilog="Always exits 0: findings and problems are printed as warnings.",
     )
