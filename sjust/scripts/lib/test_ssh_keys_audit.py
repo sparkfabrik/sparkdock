@@ -617,6 +617,37 @@ class SecondReviewTest(Base):
         self.assertIn("unreadable-private", [f["code"] for f in key["findings"]])
 
 
+class ThirdReviewTest(Base):
+    def test_damaged_configured_identity_outside_ssh_dir_is_reported(self):
+        keys_dir = os.path.join(self.home, "keys")
+        path = self.key("work", "ED25519", 256, directory=keys_dir)
+        Path(path).write_text("garbage\n")
+        del self.runner.fingerprints[path]
+        Path(self.ssh, "config").write_text("Host work\n  IdentityFile ~/keys/work\n")
+        runner = self.runner
+
+        def broken_private(cmd, timeout=None):
+            if cmd[:2] == ["ssh-keygen", "-y"]:
+                return Result(255, "", "invalid format")
+            return runner(cmd, timeout)
+
+        report = ska.audit(self.home, self.env, broken_private)
+        self.assertEqual(len(report["keys"]), 1)
+        key = report["keys"][0]
+        self.assertEqual((key["names"], key["locations"]), (["work"], ["~/keys"]))
+        self.assertEqual(key["status"], "warning")
+        codes = [f["code"] for f in key["findings"]]
+        self.assertEqual(codes, ["unreadable-private", "pub-unverified"])
+
+    def test_healthy_configured_identity_with_pub_is_one_row(self):
+        keys_dir = os.path.join(self.home, "keys")
+        self.key("work", "ED25519", 256, directory=keys_dir)
+        Path(self.ssh, "config").write_text("IdentityFile ~/keys/work\n")
+        report = self.report()
+        self.assertEqual([k["names"] for k in report["keys"]], [["work"]])
+        self.assertEqual(report["keys"][0]["status"], "ok")
+
+
 @unittest.skipUnless(shutil.which("ssh-keygen"), "ssh-keygen not installed")
 class RealSshKeygenTest(unittest.TestCase):
     """Throwaway keys and the real ssh-keygen: no prompt, files untouched."""

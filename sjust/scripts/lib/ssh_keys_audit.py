@@ -479,7 +479,14 @@ def audit(home, environ, runner, user=None):
             keys.append(key)
         key.add(name, location, passphrase, codes)
 
-    candidates = ssh_files + configured
+    # A configured identity outside ~/.ssh brings its .pub sibling, so a
+    # damaged private key there is still paired with it and reported.
+    siblings = [
+        path + ".pub"
+        for path in configured
+        if not path.endswith(".pub") and os.path.isfile(path + ".pub")
+    ]
+    candidates = ssh_files + configured + siblings
     with tempfile.TemporaryDirectory(prefix="ssh-keys-audit-") as scratch:
         for private, public, unreadable in pair_files(candidates, configured):
             if unreadable:
