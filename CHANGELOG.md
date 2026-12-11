@@ -279,6 +279,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `shell-enable` no longer offers to add its block when `~/.zshrc` already sources `sparkdock.zshrc` through another path, such as `/opt/sparkdock`.
 - `sf-harness-agent-workspaces` accepts a root reached through a symlink and treats paths through symlinks to the root as the root
 - The Sparkdock shell keeps an SSH agent forwarded with `ssh -A` instead of starting an empty one
 - Shells started from another shell (`zsh`, `exec zsh`, tmux or Herdr panes) load Sparkdock's oh-my-zsh setup again; it no longer exports `ZSH`
