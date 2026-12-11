@@ -220,16 +220,21 @@ def file_kind(path):
 
 
 def ssh_dir_candidates(ssh_dir):
+    """Regular files in ~/.ssh that may hold the user's keys, and a warning."""
     if not os.path.isdir(ssh_dir):
-        return []
+        return [], None
+    try:
+        names = sorted(os.listdir(ssh_dir))
+    except OSError as error:
+        return [], f"could not list {ssh_dir}: {error.strerror or error}"
     paths = []
-    for name in sorted(os.listdir(ssh_dir)):
+    for name in names:
         if NOT_OWN_KEYS.match(name):
             continue
         path = os.path.join(ssh_dir, name)
         if os.path.isfile(path):
             paths.append(path)
-    return paths
+    return paths, None
 
 
 def expand_config_path(value, home, user):
@@ -251,11 +256,9 @@ def expand_config_path(value, home, user):
 
 
 def config_lines(path):
-    try:
-        with open(path, encoding="utf-8", errors="replace") as handle:
-            text = handle.read()
-    except OSError:
-        return []
+    """(keyword, value) pairs of an ssh_config file; raises OSError when unreadable."""
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        text = handle.read()
     out = []
     for raw in text.splitlines():
         line = raw.strip()
@@ -272,15 +275,28 @@ def split_values(value):
 
 
 def identity_files(home, user):
-    """IdentityFile paths from ~/.ssh/config and its Include files, and the files read."""
+    """IdentityFile paths from ~/.ssh/config and its Include files.
+
+    Returns the paths, the config files read and a warning for every config file
+    that exists but cannot be read, since its identities are then not checked.
+    """
     ssh_dir = os.path.join(home, ".ssh")
-    found, read = [], []
+    found, read, warnings = [], [], []
 
     def walk(path, depth):
         if depth > MAX_INCLUDE_DEPTH or path in read or not os.path.isfile(path):
             return
         read.append(path)
-        for keyword, value in config_lines(path):
+        try:
+            lines = config_lines(path)
+        except OSError as error:
+            shown = display_dir(path, home) + "/" + os.path.basename(path)
+            reason = error.strerror or error
+            warnings.append(
+                f"could not read {shown} ({reason}), so its IdentityFile keys were not checked"
+            )
+            return
+        for keyword, value in lines:
             if keyword == "identityfile":
                 for item in split_values(value):
                     expanded = expand_config_path(item, home, user)
@@ -299,7 +315,7 @@ def identity_files(home, user):
                         walk(match, depth + 1)
 
     walk(os.path.join(ssh_dir, "config"), 0)
-    return found, read
+    return found, read, warnings
 
 
 @dataclass
@@ -339,10 +355,12 @@ class Key:
 
 
 def pair_files(paths, configured=()):
-    """Group candidate files as (private_path or None, public_path or None).
+    """Group candidate files as (private, public, unreadable) triples.
 
-    Also returns the configured identities that exist but are not readable key
-    files, so they are reported instead of silently skipped.
+    A private key and its .pub sibling form one pair, even when the private
+    file cannot be read: its checks then report it. A .pub file that is not a
+    readable public key, and a configured identity that is not a readable key,
+    are returned as unreadable so they are reported instead of skipped.
     """
     configured = {os.path.realpath(path) for path in configured}
     kinds = {}
@@ -354,26 +372,37 @@ def pair_files(paths, configured=()):
     for real, (path, kind) in kinds.items():
         if real in used:
             continue
-        if kind is None:
-            if real in configured and os.path.lexists(path):
-                used.add(real)
-                pairs.append((None, None, path))
-            continue
         if kind == "private":
             pub = path + ".pub"
-            public = pub if file_kind(pub) == "public" else None
-            used.update({real, os.path.realpath(pub)} if public else {real})
-            pairs.append((path, public, None))
+            if os.path.isfile(pub) and file_kind(pub) == "public":
+                used.update({real, os.path.realpath(pub)})
+                pairs.append((path, pub, None))
+            else:
+                used.add(real)
+                pairs.append((path, None, None))
             continue
-        base = path[:-4] if path.endswith(".pub") else None
-        if base and file_kind(base) == "private":
-            if os.path.realpath(base) in used:
-                continue
-            used.update({real, os.path.realpath(base)})
-            pairs.append((base, path, None))
+        if path.endswith(".pub"):
+            base = path[:-4]
+            used.add(real)
+            if kind != "public":
+                pairs.append((None, None, path))
+            elif os.path.isfile(base) and os.path.realpath(base) not in used:
+                used.add(os.path.realpath(base))
+                pairs.append((base, path, None))
+            else:
+                pairs.append((None, path, None))
             continue
-        used.add(real)
-        pairs.append((None, path, None))
+        if kind == "public":
+            used.add(real)
+            pairs.append((None, path, None))
+            continue
+        # Neither header matched: leave a file with a public .pub sibling to
+        # that sibling, and report it only when the config names it.
+        if file_kind(path + ".pub") == "public":
+            continue
+        if real in configured and os.path.lexists(path):
+            used.add(real)
+            pairs.append((None, None, path))
     return pairs
 
 
@@ -432,7 +461,10 @@ def audit(home, environ, runner, user=None):
     """Collect, classify and grade every key; returns the report as a dict."""
     user = user or environ.get("USER") or os.path.basename(home)
     ssh_dir = os.path.join(home, ".ssh")
-    configured, config_files = identity_files(home, user)
+    configured, config_files, warnings = identity_files(home, user)
+    ssh_files, ssh_dir_warning = ssh_dir_candidates(ssh_dir)
+    if ssh_dir_warning:
+        warnings.append(ssh_dir_warning)
     keys, by_fingerprint = [], {}
 
     def merge(parsed, name, location, passphrase, codes=()):
@@ -447,7 +479,7 @@ def audit(home, environ, runner, user=None):
             keys.append(key)
         key.add(name, location, passphrase, codes)
 
-    candidates = ssh_dir_candidates(ssh_dir) + configured
+    candidates = ssh_files + configured
     with tempfile.TemporaryDirectory(prefix="ssh-keys-audit-") as scratch:
         for private, public, unreadable in pair_files(candidates, configured):
             if unreadable:
@@ -510,7 +542,7 @@ def audit(home, environ, runner, user=None):
     ]
     return {
         "status": worst(key.status for key in keys),
-        "warnings": [agent_note] if agent_note else [],
+        "warnings": warnings + ([agent_note] if agent_note else []),
         "keys": [key_dict(key) for key in keys],
         "findings": findings,
         "suggestion": SUGGESTION if any(k.key_type == "RSA" for k in keys) else None,

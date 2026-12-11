@@ -543,6 +543,80 @@ class ReviewFixesTest(Base):
         self.assertEqual([f["code"] for f in key["findings"]], ["unreadable"])
 
 
+class SecondReviewTest(Base):
+    def broken_private_runner(self):
+        runner = self.runner
+
+        def run(cmd, timeout=None):
+            if cmd[:2] == ["ssh-keygen", "-y"]:
+                return Result(255, "", "invalid format")
+            return runner(cmd, timeout)
+
+        return run
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads files without permission")
+    def test_unreadable_config_is_a_warning(self):
+        config = Path(self.ssh, "config")
+        config.write_text("IdentityFile ~/keys/work\n")
+        config.chmod(0)
+        self.addCleanup(config.chmod, 0o600)
+        report = self.report()
+        config_warnings = [w for w in report["warnings"] if "could not read" in w]
+        self.assertEqual(len(config_warnings), 1)
+        self.assertIn("could not read ~/.ssh/config", config_warnings[0])
+        self.assertIn("Warning: could not read ~/.ssh/config", ska.render(report))
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads files without permission")
+    def test_unreadable_include_is_a_warning(self):
+        include = Path(self.ssh, "work.conf")
+        include.write_text("IdentityFile ~/keys/work\n")
+        include.chmod(0)
+        self.addCleanup(include.chmod, 0o600)
+        Path(self.ssh, "config").write_text("Include work.conf\n")
+        warnings = [w for w in self.report()["warnings"] if "could not read" in w]
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("~/.ssh/work.conf", warnings[0])
+
+    def test_empty_or_damaged_pub_files_are_reported(self):
+        Path(self.ssh, "empty.pub").write_text("")
+        Path(self.ssh, "garbage.pub").write_text("not a key\n")
+        report = self.report()
+        names = sorted(n for k in report["keys"] for n in k["names"])
+        self.assertEqual(names, ["empty.pub", "garbage.pub"])
+        for key in report["keys"]:
+            self.assertEqual([f["code"] for f in key["findings"]], ["unreadable"])
+
+    def test_damaged_pub_beside_a_private_key_is_reported(self):
+        self.key("id_ed25519", "ED25519", 256, public=False)
+        Path(self.ssh, "id_ed25519.pub").write_text("")
+        report = self.report()
+        self.assertEqual(self.by_name(report, "id_ed25519")["status"], "ok")
+        broken = self.by_name(report, "id_ed25519.pub")
+        self.assertEqual([f["code"] for f in broken["findings"]], ["unreadable"])
+
+    def test_damaged_private_key_is_paired_with_its_pub_file(self):
+        path = self.key("id_ed25519", "ED25519", 256)
+        Path(path).write_text("garbage\n")
+        del self.runner.fingerprints[path]
+        report = ska.audit(self.home, self.env, self.broken_private_runner())
+        self.assertEqual(len(report["keys"]), 1)
+        key = report["keys"][0]
+        self.assertEqual((key["passphrase"], key["status"]), ("unknown", "warning"))
+        codes = [f["code"] for f in key["findings"]]
+        self.assertEqual(codes, ["unreadable-private", "pub-unverified"])
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads files without permission")
+    def test_unreadable_private_key_is_paired_with_its_pub_file(self):
+        path = self.key("id_ed25519", "ED25519", 256)
+        os.chmod(path, 0)
+        self.addCleanup(os.chmod, path, 0o600)
+        del self.runner.fingerprints[path]
+        report = ska.audit(self.home, self.env, self.broken_private_runner())
+        key = self.by_name(report, "id_ed25519")
+        self.assertEqual(key["status"], "warning")
+        self.assertIn("unreadable-private", [f["code"] for f in key["findings"]])
+
+
 @unittest.skipUnless(shutil.which("ssh-keygen"), "ssh-keygen not installed")
 class RealSshKeygenTest(unittest.TestCase):
     """Throwaway keys and the real ssh-keygen: no prompt, files untouched."""
