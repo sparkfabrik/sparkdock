@@ -22,6 +22,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass, field
 
 TIMEOUT = 10
@@ -64,6 +65,26 @@ FINDINGS = {
         WARNING,
         "unreadable, maybe a legacy encrypted PEM key",
         "{keys} that could not be read, maybe legacy encrypted PEM keys",
+    ),
+    "unreadable": (
+        WARNING,
+        "could not be read as a key",
+        "{keys} that could not be read as SSH keys",
+    ),
+    "unreadable-private": (
+        WARNING,
+        "private key could not be read",
+        "private {keys} that could not be read",
+    ),
+    "pub-mismatch": (
+        WARNING,
+        ".pub file does not match its private key",
+        "{keys} in a .pub file that does not match its private key",
+    ),
+    "pub-unverified": (
+        WARNING,
+        ".pub file not checked against the private key",
+        "{keys} whose .pub file could not be checked against the private key",
     ),
     "rsa-replace": (
         INFO,
@@ -139,6 +160,20 @@ def algorithm_label(key_type, bits):
 
 def is_hardware(key_type):
     return bool(key_type) and key_type.endswith("-SK")
+
+
+def fingerprint_private(path, runner, scratch):
+    """Fingerprint the private key file itself, never its .pub sibling.
+
+    ssh-keygen -l prefers <file>.pub when it exists, so the private key is
+    reached through a symlink in an empty directory. The link holds no key data.
+    """
+    link = os.path.join(scratch, os.urandom(8).hex())
+    os.symlink(os.path.abspath(path), link)
+    try:
+        return fingerprint_file(link, runner)
+    finally:
+        os.unlink(link)
 
 
 def fingerprint_file(path, runner):
@@ -276,6 +311,7 @@ class Key:
     names: list = field(default_factory=list)
     locations: list = field(default_factory=list)
     passphrases: list = field(default_factory=list)
+    extra: list = field(default_factory=list)
     findings: list = field(default_factory=list)
     status: str = OK
 
@@ -290,7 +326,10 @@ class Key:
                 return state
         return "n/a"
 
-    def add(self, name, location, passphrase=None):
+    def add(self, name, location, passphrase=None, codes=()):
+        for code in codes:
+            if code not in self.extra:
+                self.extra.append(code)
         if name and name not in self.names:
             self.names.append(name)
         if location not in self.locations:
@@ -299,8 +338,13 @@ class Key:
             self.passphrases.append(passphrase)
 
 
-def pair_files(paths):
-    """Group candidate files as (private_path or None, public_path or None)."""
+def pair_files(paths, configured=()):
+    """Group candidate files as (private_path or None, public_path or None).
+
+    Also returns the configured identities that exist but are not readable key
+    files, so they are reported instead of silently skipped.
+    """
+    configured = {os.path.realpath(path) for path in configured}
     kinds = {}
     for path in paths:
         real = os.path.realpath(path)
@@ -308,23 +352,28 @@ def pair_files(paths):
             kinds[real] = (path, file_kind(path))
     pairs, used = [], set()
     for real, (path, kind) in kinds.items():
-        if real in used or kind is None:
+        if real in used:
+            continue
+        if kind is None:
+            if real in configured and os.path.lexists(path):
+                used.add(real)
+                pairs.append((None, None, path))
             continue
         if kind == "private":
             pub = path + ".pub"
             public = pub if file_kind(pub) == "public" else None
             used.update({real, os.path.realpath(pub)} if public else {real})
-            pairs.append((path, public))
+            pairs.append((path, public, None))
             continue
         base = path[:-4] if path.endswith(".pub") else None
         if base and file_kind(base) == "private":
             if os.path.realpath(base) in used:
                 continue
             used.update({real, os.path.realpath(base)})
-            pairs.append((base, path))
+            pairs.append((base, path, None))
             continue
         used.add(real)
-        pairs.append((None, path))
+        pairs.append((None, path, None))
     return pairs
 
 
@@ -357,7 +406,7 @@ def agent_keys(environ, runner):
 
 def findings_for(key):
     codes = []
-    if key.key_type is None:
+    if key.key_type is None and not key.extra:
         codes.append("unclassified")
     elif key.key_type == "DSA":
         codes.append("dsa")
@@ -370,7 +419,9 @@ def findings_for(key):
             codes.append("rsa-replace")
     if key.passphrase == "no":
         codes.append("no-passphrase")
-    return codes
+    elif key.passphrase == "unknown":
+        codes.append("unreadable-private")
+    return codes + key.extra
 
 
 def worst(levels):
@@ -384,7 +435,7 @@ def audit(home, environ, runner, user=None):
     configured, config_files = identity_files(home, user)
     keys, by_fingerprint = [], {}
 
-    def merge(parsed, name, location, passphrase):
+    def merge(parsed, name, location, passphrase, codes=()):
         if parsed is None:
             key = Key(None, None, None)
             keys.append(key)
@@ -394,25 +445,43 @@ def audit(home, environ, runner, user=None):
             key = Key(parsed.fingerprint, parsed.key_type, parsed.bits, parsed.comment)
             by_fingerprint[parsed.fingerprint] = key
             keys.append(key)
-        key.add(name, location, passphrase)
+        key.add(name, location, passphrase, codes)
 
-    for private, public in pair_files(ssh_dir_candidates(ssh_dir) + configured):
-        parsed = fingerprint_file(public, runner) if public else None
-        if parsed is None and private:
-            parsed = fingerprint_file(private, runner)
-        if parsed is None and private is None:
-            continue
-        passphrase = None
-        if private:
-            passphrase = passphrase_state(
-                private, parsed.key_type if parsed else None, runner
-            )
-        merge(
-            parsed,
-            key_name(private, public),
-            display_dir(private or public, home),
-            passphrase,
-        )
+    candidates = ssh_dir_candidates(ssh_dir) + configured
+    with tempfile.TemporaryDirectory(prefix="ssh-keys-audit-") as scratch:
+        for private, public, unreadable in pair_files(candidates, configured):
+            if unreadable:
+                name, where = (
+                    os.path.basename(unreadable),
+                    display_dir(unreadable, home),
+                )
+                merge(None, name, where, None, ("unreadable",))
+                continue
+            pub_fp = fingerprint_file(public, runner) if public else None
+            if private is None:
+                codes = () if pub_fp else ("unreadable",)
+                merge(
+                    pub_fp,
+                    key_name(None, public),
+                    display_dir(public, home),
+                    None,
+                    codes,
+                )
+                continue
+
+            priv_fp = fingerprint_private(private, runner, scratch)
+            parsed, codes = priv_fp or pub_fp, []
+            if pub_fp and priv_fp and pub_fp.fingerprint != priv_fp.fingerprint:
+                where = display_dir(public, home)
+                merge(pub_fp, os.path.basename(public), where, None, ("pub-mismatch",))
+            elif pub_fp and priv_fp:
+                parsed = pub_fp
+            elif pub_fp:
+                codes.append("pub-unverified")
+            key_type = parsed.key_type if parsed else None
+            passphrase = passphrase_state(private, key_type, runner)
+            where = display_dir(private, home)
+            merge(parsed, key_name(private, public), where, passphrase, codes)
 
     agent, agent_note = agent_keys(environ, runner)
     for parsed in agent:

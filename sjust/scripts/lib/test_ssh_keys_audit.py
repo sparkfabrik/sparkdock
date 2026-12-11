@@ -13,6 +13,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -21,6 +22,8 @@ from unittest.mock import patch
 SCRIPT = Path(__file__).resolve().parent / "ssh_keys_audit.py"
 spec = importlib.util.spec_from_file_location("ssh_keys_audit", SCRIPT)
 ska = importlib.util.module_from_spec(spec)
+# Dataclasses with postponed annotations look their module up in sys.modules.
+sys.modules[spec.name] = ska
 spec.loader.exec_module(ska)
 
 PUBLIC_PREFIX = {
@@ -44,11 +47,13 @@ class FakeRunner:
         self.passphrases = {}  # private path -> True (has one) / False
         self.agent = Result(1, "The agent has no identities.\n")
         self.calls = []
+        self.fingerprinted = []  # (path given, file it resolved to at call time)
 
     def __call__(self, cmd, timeout=None):
         self.calls.append(cmd)
         if cmd[:2] == ["ssh-keygen", "-l"]:
-            line = self.fingerprints.get(cmd[-1])
+            self.fingerprinted.append((cmd[-1], os.path.realpath(cmd[-1])))
+            line = self.fingerprints.get(os.path.realpath(cmd[-1]))
             if line is None:
                 return Result(255, "", f"{cmd[-1]} is not a key file.\n")
             return Result(0, line + "\n")
@@ -84,6 +89,7 @@ class Base(unittest.TestCase):
         key_type,
         bits,
         fp=None,
+        pub_fp=None,
         passphrase=True,
         directory=None,
         private=True,
@@ -103,7 +109,8 @@ class Base(unittest.TestCase):
             Path(path + ".pub").write_text(
                 f"{PUBLIC_PREFIX[key_type]} AAAAC3Nza {comment}\n"
             )
-            self.runner.fingerprints[path + ".pub"] = line
+            pub_line = line if pub_fp is None else pub_fp
+            self.runner.fingerprints[path + ".pub"] = pub_line
         return path
 
     def report(self):
@@ -305,6 +312,9 @@ class DiscoveryTest(Base):
         del self.runner.fingerprints[path]
         key = self.by_name(self.report(), "pem")
         self.assertEqual((key["algorithm"], key["bits"]), ("RSA", 4096))
+        self.assertEqual(key["status"], "warning")
+        codes = [f["code"] for f in key["findings"]]
+        self.assertEqual(codes, ["rsa-replace", "pub-unverified"])
 
 
 class AgentTest(Base):
@@ -457,6 +467,82 @@ class OutputTest(Base):
         self.assertIn("Warning: ignored unknown arguments: --bogus", out)
 
 
+class ReviewFixesTest(Base):
+    def test_private_key_is_fingerprinted_on_its_own(self):
+        path = self.key("id_rsa", "RSA", 4096)
+        self.report()
+        private_calls = [
+            given for given, real in self.runner.fingerprinted if real == path
+        ]
+        self.assertEqual(len(private_calls), 1)
+        # Reached through a link with no .pub sibling, removed afterwards.
+        self.assertNotEqual(private_calls[0], path)
+        self.assertFalse(os.path.lexists(private_calls[0]))
+
+    def test_mismatched_pub_file_does_not_hide_a_weak_private_key(self):
+        self.key(
+            "id_rsa",
+            "RSA",
+            1024,
+            fp="SHA256:private",
+            pub_fp="384 SHA256:other dev@host (ECDSA)",
+        )
+        report = self.report()
+        private = self.by_name(report, "id_rsa")
+        self.assertEqual((private["algorithm"], private["status"]), ("RSA", "critical"))
+        public = self.by_name(report, "id_rsa.pub")
+        self.assertEqual(public["status"], "warning")
+        self.assertIn("pub-mismatch", [f["code"] for f in public["findings"]])
+
+    def test_unreadable_configured_identity_is_reported(self):
+        keys_dir = os.path.join(self.home, "keys")
+        os.makedirs(keys_dir)
+        Path(keys_dir, "work").write_text("not a key\n")
+        Path(self.ssh, "config").write_text(
+            "IdentityFile ~/keys/work\nIdentityFile ~/keys/missing\n"
+        )
+        report = self.report()
+        self.assertEqual([k["names"] for k in report["keys"]], [["work"]])
+        key = report["keys"][0]
+        self.assertEqual(key["status"], "warning")
+        self.assertEqual([f["code"] for f in key["findings"]], ["unreadable"])
+
+    def test_unknown_passphrase_state_is_a_warning(self):
+        path = self.key("id_ed25519", "ED25519", 256)
+        self.runner.passphrases[path] = None
+        runner = self.runner
+
+        def broken_private(cmd, timeout=None):
+            if cmd[:2] == ["ssh-keygen", "-y"]:
+                return Result(255, "", "invalid format")
+            return runner(cmd, timeout)
+
+        key = self.by_name(ska.audit(self.home, self.env, broken_private), "id_ed25519")
+        self.assertEqual((key["passphrase"], key["status"]), ("unknown", "warning"))
+        self.assertEqual([f["code"] for f in key["findings"]], ["unreadable-private"])
+
+    def test_unknown_passphrase_keeps_algorithm_findings(self):
+        path = self.key("id_rsa", "RSA", 2048)
+        runner = self.runner
+
+        def broken_private(cmd, timeout=None):
+            if cmd[:2] == ["ssh-keygen", "-y"]:
+                return Result(255, "", "invalid format")
+            return runner(cmd, timeout)
+
+        key = self.by_name(ska.audit(self.home, self.env, broken_private), "id_rsa")
+        codes = [f["code"] for f in key["findings"]]
+        self.assertEqual(codes, ["rsa-below-3072", "unreadable-private"])
+        self.assertTrue(path)
+
+    def test_unparseable_public_key_is_reported(self):
+        Path(self.ssh, "broken.pub").write_text("ssh-ed25519 AAAA truncated\n")
+        report = self.report()
+        key = self.by_name(report, "broken")
+        self.assertEqual(key["status"], "warning")
+        self.assertEqual([f["code"] for f in key["findings"]], ["unreadable"])
+
+
 @unittest.skipUnless(shutil.which("ssh-keygen"), "ssh-keygen not installed")
 class RealSshKeygenTest(unittest.TestCase):
     """Throwaway keys and the real ssh-keygen: no prompt, files untouched."""
@@ -502,6 +588,10 @@ class RealSshKeygenTest(unittest.TestCase):
         self.assertEqual(keys["id_open"]["algorithm"], "ECDSA P-384")
         self.assertEqual(keys["id_open"]["passphrase"], "no")
         self.assertEqual(keys["id_rsa"]["status"], "warning")
+        self.assertEqual(len(report["keys"]), 3)
+        codes = {f["code"] for k in report["keys"] for f in k["findings"]}
+        self.assertFalse(codes & {"pub-mismatch", "pub-unverified", "unreadable"})
+        self.assertEqual(keys["id_open"]["status"], "warning")
         dump = json.dumps(report)
         self.assertNotIn("PRIVATE KEY", dump)
         self.assertNotIn("secret-phrase", dump)
