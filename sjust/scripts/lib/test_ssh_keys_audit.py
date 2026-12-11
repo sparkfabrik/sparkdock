@@ -648,6 +648,47 @@ class ThirdReviewTest(Base):
         self.assertEqual(report["keys"][0]["status"], "ok")
 
 
+class CertificateTest(Base):
+    def test_certificate_types_are_graded_as_their_key(self):
+        cases = {
+            "1024 SHA256:c me (RSA-CERT)": ("RSA", "RSA"),
+            "1024 SHA256:c me (DSA-CERT)": ("DSA", "DSA"),
+            "256 SHA256:c me (ECDSA-CERT)": ("ECDSA", "ECDSA P-256"),
+            "256 SHA256:c me (ED25519-CERT)": ("ED25519", "Ed25519"),
+            "256 SHA256:c me (ED25519-SK-CERT)": ("ED25519-SK", "Ed25519-SK"),
+        }
+        for line, (key_type, label) in cases.items():
+            with self.subTest(line=line):
+                parsed = ska.parse_fingerprint_line(line)
+                self.assertEqual(parsed.key_type, key_type)
+                self.assertEqual(
+                    ska.algorithm_label(parsed.key_type, parsed.bits), label
+                )
+
+    def test_agent_only_short_rsa_certificate_is_critical(self):
+        self.env["SSH_AUTH_SOCK"] = "/tmp/agent.sock"
+        self.runner.agent = Result(0, "1024 SHA256:cert work-cert (RSA-CERT)\n")
+        report = self.report()
+        key = self.by_name(report, "work-cert")
+        self.assertEqual((key["algorithm"], key["status"]), ("RSA", "critical"))
+        self.assertIsNotNone(report["suggestion"])
+
+    def test_certificate_in_agent_merges_with_its_key(self):
+        self.env["SSH_AUTH_SOCK"] = "/tmp/agent.sock"
+        self.key("id_ed25519", "ED25519", 256, fp="SHA256:same")
+        self.runner.agent = Result(0, "256 SHA256:same dev@host (ED25519-CERT)\n")
+        report = self.report()
+        self.assertEqual(len(report["keys"]), 1)
+        self.assertEqual(report["keys"][0]["locations"], ["~/.ssh", "agent"])
+
+    def test_hardware_certificate_keeps_hardware_handling(self):
+        self.assertTrue(
+            ska.is_hardware(
+                ska.parse_fingerprint_line("256 SHA256:c me (ECDSA-SK-CERT)").key_type
+            )
+        )
+
+
 @unittest.skipUnless(shutil.which("ssh-keygen"), "ssh-keygen not installed")
 class RealSshKeygenTest(unittest.TestCase):
     """Throwaway keys and the real ssh-keygen: no prompt, files untouched."""

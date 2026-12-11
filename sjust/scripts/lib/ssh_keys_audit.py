@@ -146,7 +146,10 @@ def parse_fingerprint_line(line):
     bits, fingerprint, comment, key_type = match.groups()
     if comment == "no comment":
         comment = ""
-    return Fingerprint(int(bits), fingerprint, comment, key_type.upper())
+    # A certificate (RSA-CERT, ED25519-SK-CERT, ...) is graded as the key it
+    # signs: it has the same fingerprint, algorithm and length.
+    key_type = key_type.upper().removesuffix("-CERT")
+    return Fingerprint(int(bits), fingerprint, comment, key_type)
 
 
 def algorithm_label(key_type, bits):
