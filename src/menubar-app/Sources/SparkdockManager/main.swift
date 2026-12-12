@@ -326,9 +326,12 @@ class SparkdockMenubarApp: NSObject, NSApplicationDelegate {
     /// When the last Claude usage check started or landed, used to throttle the
     /// refreshes triggered by opening the menu and by the menu bar timer.
     private var claudeUsageLastCheckedAt: Date?
-    /// The last status `claude-usage` returned, kept in the menu bar text when a
+    /// The last status `claude-usage` returned, kept on the menu bar icon when a
     /// later check fails.
     private var claudeUsageLastReading: ClaudeUsageStatus?
+    /// The two parts of the icon tooltip: update state, then Claude usage when installed.
+    private var sparkdockTooltip = "Sparkdock: up to date"
+    private var claudeUsageTooltip: String?
     private var claudeUsageMenuBarTimer: Timer?
     var statusMenuItem: NSMenuItem?
     var refreshSystemStatusButton: NSButton?
@@ -507,7 +510,7 @@ class SparkdockMenubarApp: NSObject, NSApplicationDelegate {
 
         button.image = loadIcon(hasUpdates: false)
         button.imagePosition = .imageOnly
-        button.toolTip = "Sparkdock: up to date"
+        button.toolTip = sparkdockTooltip
 
         setupMenu()
         menu?.delegate = self
@@ -790,7 +793,7 @@ class SparkdockMenubarApp: NSObject, NSApplicationDelegate {
             }
         }
         self.dailyCheckScheduler = scheduler
-        // The menu bar text is the one reading meant to stay current, so it has the
+        // The menu bar usage is the one reading meant to stay current, so it has the
         // app's only timer. A tick rechecks once ClaudeUsageRefreshPolicy allows it,
         // the same throttle as opening the menu, so it never supersedes a check that
         // started less than a minute ago. The tolerance lets macOS batch the wakeup
@@ -954,11 +957,8 @@ class SparkdockMenubarApp: NSObject, NSApplicationDelegate {
             tooltipParts.append("\(outdatedBrewCasks) brew casks outdated")
         }
 
-        if tooltipParts.isEmpty {
-            statusItem?.button?.toolTip = "Sparkdock: up to date"
-        } else {
-            statusItem?.button?.toolTip = "Sparkdock: " + tooltipParts.joined(separator: ", ")
-        }
+        sparkdockTooltip = tooltipParts.isEmpty ? "Sparkdock: up to date" : "Sparkdock: " + tooltipParts.joined(separator: ", ")
+        updateStatusTooltip()
 
         renderStatusRow(sparkdockStatusMenuItem, title: "Sparkdock", status: sparkdockStatus, upgradeAction: #selector(updateNow))
         renderStatusRow(brewStatusMenuItem, title: "Homebrew", status: brewStatus, upgradeAction: #selector(upgradeBrew),
@@ -1192,10 +1192,17 @@ class SparkdockMenubarApp: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Shows the usage label next to the menu bar icon, or only the icon for nil.
+    private func updateStatusTooltip() {
+        statusItem?.button?.toolTip = [sparkdockTooltip, claudeUsageTooltip].compactMap { $0 }.joined(separator: "\n")
+    }
+
+    /// Shows the near-limit usage next to the menu bar icon and the full reading
+    /// in its tooltip. nil, when `claude-usage` is not installed, removes both.
     private func updateClaudeUsageMenuBarText(_ label: ClaudeUsageMenuBarLabel?) {
         guard let button = statusItem?.button else { return }
-        guard let label = label else {
+        claudeUsageTooltip = label?.tooltip
+        updateStatusTooltip()
+        guard let label = label, !label.segments.isEmpty else {
             button.attributedTitle = NSAttributedString(string: "")
             button.imagePosition = .imageOnly
             return
@@ -1211,7 +1218,6 @@ class SparkdockMenubarApp: NSObject, NSApplicationDelegate {
             case .normal: break
             case .warning: attributes[.foregroundColor] = NSColor.systemOrange
             case .critical: attributes[.foregroundColor] = NSColor.systemRed
-            case .dimmed: attributes[.foregroundColor] = NSColor.labelColor.withAlphaComponent(0.5)
             }
             title.append(NSAttributedString(string: segment.text, attributes: attributes))
         }

@@ -253,7 +253,7 @@ A Swift-based menu bar application provides battery-efficient visual update noti
 
 ### Key Features
 
-- **Event-Driven Updates**: Checks run on launch, system wake, network changes, manual refresh, and a daily `NSBackgroundActivityScheduler` fallback. The only timer keeps the Claude usage text next to the menu bar icon current: it rechecks `claude-usage --status` at most once a minute, through `ClaudeUsageRefreshPolicy`. Add no other polling timer.
+- **Event-Driven Updates**: Checks run on launch, system wake, network changes, manual refresh, and a daily `NSBackgroundActivityScheduler` fallback. The only timer keeps the Claude usage on the menu bar icon current: it rechecks `claude-usage --status` at most once a minute, through `ClaudeUsageRefreshPolicy`. Add no other polling timer.
 - **Network Change Filter**: `NWPathMonitor` re-emits identical paths every few seconds on machines with VPN, Tailscale, or Docker interfaces. `NetworkChangePolicy` only triggers a check when connectivity returns or the physical interface type changes. Keep every new trigger behind a similar filter.
 - **Single Full Check**: Triggers are dropped while a full check is running. The Refresh button stays disabled until it ends.
 - **Cached Vulnerability Scan**: `sparkdock-check-updates vulns` answers from a 24-hour cache in `~/.cache/sparkdock/brew-vulns`. Manual refresh and post-upgrade rechecks pass `--force`.
