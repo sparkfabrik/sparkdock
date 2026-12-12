@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The Sparkdock menu bar icon shows Claude Code usage for the 5-hour session and the 7-day limit, such as `18/10%`, refreshed every minute
 - Added `sjust sf-harness-agent-workspaces noindex`, which keeps the agent workspaces out of the Spotlight index on macOS
 - Added `sjust sec-ssh-keys-audit` (also `ajust` on Linux), in the new `security` group,, which lists the SSH keys in `~/.ssh`, in `~/.ssh/config` and in the SSH agent with their algorithm, length and passphrase state, warns about RSA keys below 3072 bits, DSA keys and private keys without a passphrase, and suggests ECDSA P-384 in place of RSA
 - `sjust sf-harness-agent-workspaces` (also `ajust` on Linux) reports on agent workspaces in `~/sparkfabrik/agents-ws` and deletes only idle ones whose git work is pushed, after confirmation, and moves them from `~/.local/spark/agent-workspaces`

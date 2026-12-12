@@ -212,6 +212,51 @@ final class SparkdockManagerTests: XCTestCase {
         XCTAssertEqual(httpProxyUpgradeCommand, "sjust http-proxy-install-update", "HTTP proxy upgrade command should be correct")
     }
 
+    private func usageStatus(_ json: String) throws -> ClaudeUsageStatus {
+        try JSONDecoder().decode(ClaudeUsageStatus.self, from: Data(json.utf8))
+    }
+
+    func testClaudeUsageLevelThresholds() {
+        XCTAssertEqual(ClaudeUsageLevel(percent: 79), .normal)
+        XCTAssertEqual(ClaudeUsageLevel(percent: 80), .warning)
+        XCTAssertEqual(ClaudeUsageLevel(percent: 89), .warning)
+        XCTAssertEqual(ClaudeUsageLevel(percent: 90), .critical)
+    }
+
+    func testClaudeUsageMenuBarLabelColorsEachWindow() throws {
+        let status = try usageStatus(#"{"c_pct":18,"c_reset":"2h33m","w_pct":92,"w_reset":"5d11h","stale":false,"auth":"valid"}"#)
+
+        let label = ClaudeUsageMenuBarLabel(reading: status, isCurrent: true)
+
+        XCTAssertEqual(label.text, "18/92%")
+        XCTAssertEqual(label.segments.map(\.tone), [.normal, .normal, .critical, .normal])
+    }
+
+    func testClaudeUsageMenuBarLabelDimsUntrustedReadings() throws {
+        let valid = #"{"c_pct":85,"c_reset":"1h","w_pct":10,"w_reset":"5d","stale":false,"auth":"valid"}"#
+        let cases: [(ClaudeUsageStatus, Bool)] = [
+            (try usageStatus(valid), false),
+            (try usageStatus(#"{"c_pct":85,"c_reset":"1h","w_pct":10,"w_reset":"5d","stale":true,"auth":"valid"}"#), true),
+            (try usageStatus(#"{"c_pct":85,"c_reset":"1h","w_pct":10,"w_reset":"5d","stale":false,"auth":"expired"}"#), true),
+            (try usageStatus(#"{"c_pct":85,"c_reset":"1h","w_pct":10,"w_reset":"5d","stale":false,"auth":"valid","error":"API returned 429"}"#), true),
+        ]
+
+        for (status, isCurrent) in cases {
+            let label = ClaudeUsageMenuBarLabel(reading: status, isCurrent: isCurrent)
+            XCTAssertEqual(label.text, "85/10%")
+            XCTAssertTrue(label.segments.allSatisfy { $0.tone == .dimmed })
+        }
+    }
+
+    func testClaudeUsageMenuBarLabelPlaceholderWithoutReading() throws {
+        let missing = try usageStatus(#"{"c_pct":0,"c_reset":"?","w_pct":0,"w_reset":"?","stale":false,"auth":"missing","error":"no credentials found"}"#)
+
+        for label in [ClaudeUsageMenuBarLabel(reading: nil, isCurrent: false), ClaudeUsageMenuBarLabel(reading: missing, isCurrent: true)] {
+            XCTAssertEqual(label.text, ClaudeUsageMenuBarLabel.placeholder)
+            XCTAssertEqual(label.segments.map(\.tone), [.dimmed])
+        }
+    }
+
     func testClaudeUsageStatusDecodingAndDisplay() throws {
         let data = Data(#"{"c_pct":42,"c_reset":"3h 12m","w_pct":67,"w_reset":"2d 4h","stale":false,"auth":"valid"}"#.utf8)
 

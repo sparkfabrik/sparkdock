@@ -324,8 +324,12 @@ class SparkdockMenubarApp: NSObject, NSApplicationDelegate {
     private var systemStatusCheckGeneration: Int = 0
     private var claudeUsageCheckGeneration: Int = 0
     /// When the last Claude usage check started or landed, used to throttle the
-    /// refresh triggered by opening the menu.
+    /// refreshes triggered by opening the menu and by the menu bar timer.
     private var claudeUsageLastCheckedAt: Date?
+    /// The last status `claude-usage` returned, kept in the menu bar text when a
+    /// later check fails.
+    private var claudeUsageLastReading: ClaudeUsageStatus?
+    private var claudeUsageMenuBarTimer: Timer?
     var statusMenuItem: NSMenuItem?
     var refreshSystemStatusButton: NSButton?
     var sparkdockStatusMenuItem: NSMenuItem?
@@ -786,6 +790,23 @@ class SparkdockMenubarApp: NSObject, NSApplicationDelegate {
             }
         }
         self.dailyCheckScheduler = scheduler
+        // The menu bar text is the one reading meant to stay current, so it has the
+        // app's only timer. A tick rechecks once ClaudeUsageRefreshPolicy allows it,
+        // the same throttle as opening the menu, so it never supersedes a check that
+        // started less than a minute ago. The tolerance lets macOS batch the wakeup
+        // with other work. Timers do not fire during sleep; the wake observer covers that.
+        let usageTimer = Timer(timeInterval: ClaudeUsageRefreshPolicy.minimumInterval / 2, repeats: true) { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self = self,
+                      Self.executablePath(for: "claude-usage") != nil,
+                      ClaudeUsageRefreshPolicy.shouldRefresh(lastCheckedAt: self.claudeUsageLastCheckedAt)
+                else { return }
+                self.recheckClaudeUsage(showsProgress: false)
+            }
+        }
+        usageTimer.tolerance = 10
+        RunLoop.main.add(usageTimer, forMode: .common)
+        self.claudeUsageMenuBarTimer = usageTimer
         AppConstants.logger.info("Update observers configured")
     }
     private func cleanupUpdateObservers() {
@@ -794,6 +815,8 @@ class SparkdockMenubarApp: NSObject, NSApplicationDelegate {
         pathMonitor = nil
         dailyCheckScheduler?.invalidate()
         dailyCheckScheduler = nil
+        claudeUsageMenuBarTimer?.invalidate()
+        claudeUsageMenuBarTimer = nil
         CFNotificationCenterRemoveEveryObserver(
             CFNotificationCenterGetDarwinNotifyCenter(),
             Unmanaged.passUnretained(self).toOpaque()
@@ -1127,6 +1150,10 @@ class SparkdockMenubarApp: NSObject, NSApplicationDelegate {
         claudeCurrentUsageMenuItem?.isHidden = !installed
         claudeWeeklyUsageMenuItem?.isHidden = !installed
         claudeUsageSectionSeparator?.isHidden = !installed
+        if let status = status {
+            claudeUsageLastReading = status
+        }
+        updateClaudeUsageMenuBarText(installed ? ClaudeUsageMenuBarLabel(reading: claudeUsageLastReading, isCurrent: status != nil) : nil)
         guard installed else { return }
 
         let sectionTitle = status?.stale == true ? "Claude Code · stale" : "Claude Code"
@@ -1158,13 +1185,36 @@ class SparkdockMenubarApp: NSObject, NSApplicationDelegate {
     }
 
     private func usageColor(for percent: Int) -> NSColor {
-        if percent >= 90 {
-            return .systemRed
+        switch ClaudeUsageLevel(percent: percent) {
+        case .critical: return .systemRed
+        case .warning: return .systemOrange
+        case .normal: return .systemGreen
         }
-        if percent >= 80 {
-            return .systemOrange
+    }
+
+    /// Shows the usage label next to the menu bar icon, or only the icon for nil.
+    private func updateClaudeUsageMenuBarText(_ label: ClaudeUsageMenuBarLabel?) {
+        guard let button = statusItem?.button else { return }
+        guard let label = label else {
+            button.attributedTitle = NSAttributedString(string: "")
+            button.imagePosition = .imageOnly
+            return
         }
-        return .systemGreen
+
+        let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.menuBarFont(ofSize: 0).pointSize, weight: .regular)
+        let title = NSMutableAttributedString()
+        for segment in label.segments {
+            var attributes: [NSAttributedString.Key: Any] = [.font: font]
+            switch segment.tone {
+            case .normal: attributes[.foregroundColor] = NSColor.labelColor
+            case .warning: attributes[.foregroundColor] = NSColor.systemOrange
+            case .critical: attributes[.foregroundColor] = NSColor.systemRed
+            case .dimmed: attributes[.foregroundColor] = NSColor.secondaryLabelColor
+            }
+            title.append(NSAttributedString(string: segment.text, attributes: attributes))
+        }
+        button.attributedTitle = title
+        button.imagePosition = .imageLeading
     }
 
     @objc private func updateNow() {

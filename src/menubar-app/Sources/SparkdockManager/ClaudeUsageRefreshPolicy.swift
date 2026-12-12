@@ -1,12 +1,12 @@
 import Foundation
 
-/// Decides whether opening the menu should trigger a Claude usage recheck.
+/// Decides whether opening the menu or a menu bar timer tick should trigger a
+/// Claude usage recheck.
 ///
-/// Usage checks are event-driven (system wake and network change), and the menu
-/// is the only surface for the result. Without a refresh on open, a menu opened
-/// hours after the last event shows whatever that event produced -- including an
-/// `auth: expired` reading that the OAuth token refresh has long since made
-/// obsolete.
+/// Usage checks also run on system wake and network change. Without these
+/// refreshes, the menu bar text and a menu opened hours after the last event
+/// would show whatever that event produced -- including an `auth: expired`
+/// reading that the OAuth token refresh has long since made obsolete.
 enum ClaudeUsageRefreshPolicy {
     /// Matches the window `claude-usage` caches its own quota poll for: a
     /// recheck inside it would re-read the same cached file.
