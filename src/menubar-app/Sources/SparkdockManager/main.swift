@@ -1206,10 +1206,12 @@ class SparkdockMenubarApp: NSObject, NSApplicationDelegate {
         for segment in label.segments {
             var attributes: [NSAttributedString.Key: Any] = [.font: font]
             switch segment.tone {
-            case .normal: attributes[.foregroundColor] = NSColor.labelColor
+            // No colour for normal text: an explicit one, even labelColor,
+            // loses the menu bar's own drawing and shows grey.
+            case .normal: break
             case .warning: attributes[.foregroundColor] = NSColor.systemOrange
             case .critical: attributes[.foregroundColor] = NSColor.systemRed
-            case .dimmed: attributes[.foregroundColor] = NSColor.secondaryLabelColor
+            case .dimmed: attributes[.foregroundColor] = NSColor.labelColor.withAlphaComponent(0.5)
             }
             title.append(NSAttributedString(string: segment.text, attributes: attributes))
         }
