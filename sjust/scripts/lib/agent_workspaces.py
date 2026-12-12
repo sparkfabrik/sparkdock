@@ -497,7 +497,8 @@ def repo_state(repo):
         0 if worktree else len(git(repo, "stash", "list").stdout.splitlines())
     )
     if worktree:
-        common_path = pathlib.Path(common)
+        # A path recorded through a symlink to the root counts as the root.
+        common_path = pathlib.Path(os.path.realpath(common))
         state["main"] = str(
             common_path
             if is_bare_repo(common_path) and common_path.name != ".git"
@@ -506,9 +507,10 @@ def repo_state(repo):
     else:
         listing = git(repo, "worktree", "list", "--porcelain").stdout
         state["worktrees"] = [
-            line[9:]
+            os.path.realpath(line[9:])
             for line in listing.splitlines()
-            if line.startswith("worktree ") and line[9:] != str(repo)
+            if line.startswith("worktree ")
+            and os.path.realpath(line[9:]) != os.path.realpath(repo)
         ]
     problems = []
     if state["changes"]:
@@ -920,7 +922,7 @@ def hold_lock():
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
-        raise Refuse("another agent workspace cleanup is running") from None
+        raise Refuse("another agent workspace cleanup or move is running") from None
     return lock
 
 
@@ -1113,6 +1115,7 @@ def cmd_migrate(args):
     if old.is_symlink() or not old.is_dir():
         print(f"Nothing to migrate: {old} does not exist.")
         return
+    lock = hold_lock()  # noqa: F841 (held until the command returns)
     old = pathlib.Path(os.path.realpath(old))
     link = pathlib.Path(os.path.abspath(new))
     if link.is_symlink() and not is_noindex_link(link):
@@ -1199,23 +1202,29 @@ def cmd_noindex(args):
     if platform.system() != "Darwin":
         print("Nothing to do: Spotlight runs only on macOS.")
         return
-    link = pathlib.Path(os.path.abspath(args.root))
+    given = pathlib.Path(os.path.abspath(args.root))
+    # lsof reports real paths, so resolve symlinks in the parent directories.
+    link = pathlib.Path(os.path.realpath(given.parent)) / given.name
     data = noindex_dir(link)
     if link.name.endswith(NOINDEX):
         print(f"Nothing to do: Spotlight already skips {link}.")
         return
     if is_noindex_link(link):
-        print(f"Nothing to do: {link} already points to {data}.")
+        if data.is_dir():
+            print(f"Nothing to do: {link} already points to {data}.")
+            return
+        data.mkdir(parents=True)
+        print(f"Created {data}, where {link} points.")
         return
     if link.is_symlink():
         raise Refuse(f"{link} is a symlink to {os.path.realpath(link)}, not to {data}")
-    if os.path.lexists(data):
-        raise Refuse(f"{data} already exists")
     if not os.path.lexists(link):
-        data.mkdir(parents=True)
+        data.mkdir(parents=True, exist_ok=True)
         link.symlink_to(data.name)
-        print(f"Created {data} and the symlink {link} to it.")
+        print(f"Created the symlink {link} to {data}.")
         return
+    if os.path.lexists(data):
+        raise Refuse(f"{link} and {data} both exist: merge them by hand")
     if not link.is_dir():
         raise Refuse(f"{link} is not a directory")
     retry = "close them and run 'sf-harness-agent-workspaces noindex' again"
@@ -1226,7 +1235,11 @@ def cmd_noindex(args):
                 f"{len(busy)} open files are inside {link}, such as {busy[0]}: {retry}"
             )
         aliases = root_aliases(link, home_symlinks(link))
-        users, _count, _error = docker_users(link, aliases)
+        users, _count, error = docker_users(link, aliases)
+        # Docker that is not running has no running containers; one that does
+        # not answer might.
+        if error and "did not answer" in error:
+            raise Refuse(f"{error}: run 'sf-harness-agent-workspaces noindex' later")
         running = sorted(
             label
             for labels in users.values()
@@ -1238,7 +1251,18 @@ def cmd_noindex(args):
                 f"running containers use {link}, such as {running[0]}: {retry}"
             )
         os.rename(link, data)
-        link.symlink_to(data.name)
+        try:
+            link.symlink_to(data.name)
+        except FileExistsError:
+            # Something recreated the root between the two steps.
+            if link.is_dir() and not any(link.iterdir()):
+                link.rmdir()
+                link.symlink_to(data.name)
+            else:
+                raise Refuse(
+                    f"{link} was recreated during the move: move its content into "
+                    f"{data}, remove it and run 'sf-harness-agent-workspaces noindex' again"
+                ) from None
     print(f"Moved {link} to {data} and left a symlink in its place.")
 
 

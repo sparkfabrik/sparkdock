@@ -2211,7 +2211,7 @@
         - ai-harness-sync
       debug:
         msg: "{{ agent_workspaces_noindex.stderr }}"
-      when: agent_workspaces_noindex.rc == 2
+      when: (agent_workspaces_noindex.rc | default(0)) == 2
 
     - name: Set the default Claude Code output style
       tags:
