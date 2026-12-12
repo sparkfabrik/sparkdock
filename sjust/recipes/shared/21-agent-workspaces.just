@@ -5,7 +5,7 @@
 
 _agent_workspaces_py := clean(source_directory() / "../../..") / "sjust/scripts/lib/agent_workspaces.py"
 
-# Report, clean up or keep agent workspaces (status|size|cleanup|keep; --help for options).
+# Report, clean up or keep agent workspaces (status|size|cleanup|keep|migrate|noindex; --help for options).
 [group('ai-coding-harness')]
 [no-exit-message]
 [positional-arguments]

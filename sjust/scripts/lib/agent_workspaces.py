@@ -26,6 +26,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT_ENV = "SPARKDOCK_AGENT_WORKSPACES"
 KEEP_MARKER = ".agent-workspace-keep"
+# Spotlight skips a directory whose name ends with this, and everything below it.
+NOINDEX = ".noindex"
 DAY = 86400
 TRANSCRIPT_WINDOW = DAY
 # A transcript naming more workspaces than this is a survey of the tree, not work in it.
@@ -911,14 +913,20 @@ def guard(root, path):
         raise Refuse(f"{path} resolves outside {root}")
 
 
-def cmd_cleanup(args):
-    root = args.root
+def hold_lock():
+    """Keep cleanup and noindex from running at the same time."""
     state_dir().mkdir(parents=True, exist_ok=True)
     lock = open(state_dir() / "lock", "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         raise Refuse("another agent workspace cleanup is running") from None
+    return lock
+
+
+def cmd_cleanup(args):
+    root = args.root
+    lock = hold_lock()  # noqa: F841 (held until the command returns)
     entries, plan, signals, now = scan(
         root, args.quiet_days, strict=not args.skip_docker_check
     )
@@ -1106,7 +1114,8 @@ def cmd_migrate(args):
         print(f"Nothing to migrate: {old} does not exist.")
         return
     old = pathlib.Path(os.path.realpath(old))
-    if pathlib.Path(os.path.abspath(new)).is_symlink():
+    link = pathlib.Path(os.path.abspath(new))
+    if link.is_symlink() and not is_noindex_link(link):
         raise Refuse(f"{new} is a symlink")
     new = pathlib.Path(os.path.realpath(new))
     if new == old or new.is_relative_to(old) or old.is_relative_to(new):
@@ -1172,6 +1181,67 @@ def cmd_migrate(args):
         )
 
 
+def noindex_dir(link):
+    """Where the root's data lives so that Spotlight skips it."""
+    return link.with_name(link.name + NOINDEX)
+
+
+def is_noindex_link(link):
+    """True when link is a symlink to its own .noindex sibling."""
+    target = pathlib.Path(os.path.realpath(link))
+    return link.is_symlink() and target == pathlib.Path(
+        os.path.realpath(noindex_dir(link))
+    )
+
+
+def cmd_noindex(args):
+    """Keep the root's data in <root>.noindex and the root as a symlink to it."""
+    if platform.system() != "Darwin":
+        print("Nothing to do: Spotlight runs only on macOS.")
+        return
+    link = pathlib.Path(os.path.abspath(args.root))
+    data = noindex_dir(link)
+    if link.name.endswith(NOINDEX):
+        print(f"Nothing to do: Spotlight already skips {link}.")
+        return
+    if is_noindex_link(link):
+        print(f"Nothing to do: {link} already points to {data}.")
+        return
+    if link.is_symlink():
+        raise Refuse(f"{link} is a symlink to {os.path.realpath(link)}, not to {data}")
+    if os.path.lexists(data):
+        raise Refuse(f"{data} already exists")
+    if not os.path.lexists(link):
+        data.mkdir(parents=True)
+        link.symlink_to(data.name)
+        print(f"Created {data} and the symlink {link} to it.")
+        return
+    if not link.is_dir():
+        raise Refuse(f"{link} is not a directory")
+    retry = "close them and run 'sf-harness-agent-workspaces noindex' again"
+    with hold_lock():
+        busy = sorted(busy_paths(link))
+        if busy:
+            raise Refuse(
+                f"{len(busy)} open files are inside {link}, such as {busy[0]}: {retry}"
+            )
+        aliases = root_aliases(link, home_symlinks(link))
+        users, _count, _error = docker_users(link, aliases)
+        running = sorted(
+            label
+            for labels in users.values()
+            for label in labels
+            if label.endswith("(running)")
+        )
+        if running:
+            raise Refuse(
+                f"running containers use {link}, such as {running[0]}: {retry}"
+            )
+        os.rename(link, data)
+        link.symlink_to(data.name)
+    print(f"Moved {link} to {data} and left a symlink in its place.")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="sf-harness-agent-workspaces",
@@ -1188,11 +1258,14 @@ def main(argv=None):
         ("cleanup", "delete idle, fully pushed workspaces after confirmation"),
         ("keep", "mark a workspace so cleanup never removes it"),
         ("migrate", "move workspaces from ~/.local/spark/agent-workspaces here"),
+        ("noindex", "keep the workspaces where Spotlight does not index them (macOS)"),
     )
     for name, helptext in commands:
         cmd = sub.add_parser(name, help=helptext)
         if name == "keep":
             cmd.add_argument("name", help="workspace directory name")
+            continue
+        if name == "noindex":
             continue
         if name == "migrate":
             cmd.add_argument(
@@ -1236,7 +1309,14 @@ def main(argv=None):
         parser.print_help()
         return
     args = parser.parse_args(argv)
+    if args.command == "noindex" and not args.root and os.environ.get(ROOT_ENV):
+        print(f"Nothing to do: {ROOT_ENV} sets the directory, so it is left as it is.")
+        return
     root = args.root or default_root()
+    if args.command == "noindex":
+        args.root = root
+        cmd_noindex(args)
+        return
     if args.command == "migrate":
         args.root = root
         cmd_migrate(args)
