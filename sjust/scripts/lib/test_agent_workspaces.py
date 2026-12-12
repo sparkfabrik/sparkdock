@@ -564,6 +564,17 @@ class AgentWorkspacesTest(unittest.TestCase):
             self.noindex("--root", str(self.root))
         self.assertFalse(self.root.is_symlink())
 
+    def test_noindex_waits_when_docker_inspect_fails(self):
+        self.workspace("pushed")
+        with (
+            patch.object(
+                aw, "docker_users", return_value=({}, 1, "docker inspect failed")
+            ),
+            self.assertRaises(aw.Refuse),
+        ):
+            self.noindex("--root", str(self.root))
+        self.assertFalse(self.root.is_symlink())
+
     def test_noindex_moves_when_docker_is_not_running(self):
         self.workspace("pushed")
         users = ({}, 0, "Cannot connect to the Docker daemon")

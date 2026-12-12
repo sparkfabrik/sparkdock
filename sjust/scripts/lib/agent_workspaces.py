@@ -1236,9 +1236,9 @@ def cmd_noindex(args):
             )
         aliases = root_aliases(link, home_symlinks(link))
         users, _count, error = docker_users(link, aliases)
-        # Docker that is not running has no running containers; one that does
-        # not answer might.
-        if error and "did not answer" in error:
+        # Docker that is not running has no running containers; any other
+        # error leaves the running ones unknown.
+        if error and "Cannot connect to the Docker daemon" not in error:
             raise Refuse(f"{error}: run 'sf-harness-agent-workspaces noindex' later")
         running = sorted(
             label
