@@ -2186,6 +2186,33 @@
         msg: "Open /hooks in Codex and review/trust new hook definitions. Registration does not grant trust."
       when: codex_guard_output is changed
 
+    # Spotlight skips a directory whose name ends in .noindex, so the agent
+    # workspaces move to ~/sparkfabrik/agents-ws.noindex and the old path
+    # becomes a symlink to it. Exit 2 means the move waits for a later run.
+    - name: Keep agent workspaces out of the Spotlight index
+      tags:
+        - agent-workspaces
+        - ai-harness
+        - ai-harness-sync
+      command:
+        argv:
+          - python3
+          - "{{ dev_env_dir }}/sjust/scripts/lib/agent_workspaces.py"
+          - noindex
+      register: agent_workspaces_noindex
+      changed_when: "agent_workspaces_noindex.rc == 0 and 'Nothing to do' not in agent_workspaces_noindex.stdout"
+      failed_when: agent_workspaces_noindex.rc not in [0, 2]
+      become: false
+
+    - name: Report why the agent workspaces stayed in the Spotlight index
+      tags:
+        - agent-workspaces
+        - ai-harness
+        - ai-harness-sync
+      debug:
+        msg: "{{ agent_workspaces_noindex.stderr }}"
+      when: (agent_workspaces_noindex.rc | default(0)) == 2
+
     - name: Set the default Claude Code output style
       tags:
         - claude-output-style

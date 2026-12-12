@@ -443,6 +443,203 @@ class AgentWorkspacesTest(unittest.TestCase):
         with patch.dict(os.environ, {aw.ROOT_ENV: str(self.home / "elsewhere")}):
             self.assertEqual(aw.default_root(), self.home / "elsewhere")
 
+    def noindex(self, *argv, system="Darwin", busy=()):
+        with (
+            patch.object(aw.platform, "system", return_value=system),
+            patch.object(aw, "busy_paths", return_value=set(busy)),
+        ):
+            return self.run_main(*argv, "noindex")
+
+    def test_noindex_moves_root_and_keeps_worktrees_working(self):
+        main = self.root / "main-task" / "repo"
+        sh("git", "clone", "-q", str(self.remote), str(main))
+        self.commit(main, "base")
+        wt = self.root / "side-task" / "wt"
+        sh("git", "worktree", "add", "-q", "-b", "side", str(wt), cwd=main)
+        out = self.noindex("--root", str(self.root))
+        data = self.root.with_name("agents-ws.noindex")
+        self.assertIn("Moved", out)
+        self.assertTrue(self.root.is_symlink())
+        self.assertEqual(Path(os.path.realpath(self.root)), data)
+        sh("git", "status", cwd=wt)
+        sh("git", "status", cwd=data / "side-task" / "wt")
+        self.assertIn("main-task", self.run_main("--root", str(self.root), "status"))
+
+    def test_noindex_twice_changes_nothing(self):
+        self.noindex("--root", str(self.root))
+        out = self.noindex("--root", str(self.root))
+        self.assertIn("already points to", out)
+
+    def test_noindex_creates_missing_root(self):
+        self.root.rmdir()
+        out = self.noindex("--root", str(self.root))
+        self.assertIn("Created", out)
+        self.assertTrue(self.root.is_symlink())
+        self.assertTrue(self.root.with_name("agents-ws.noindex").is_dir())
+
+    def test_noindex_skips_busy_root(self):
+        self.workspace("pushed")
+        busy = {str(self.root / "pushed" / "repo" / "file.txt")}
+        with self.assertRaises(aw.Refuse):
+            self.noindex("--root", str(self.root), busy=busy)
+        self.assertFalse(self.root.is_symlink())
+
+    def test_noindex_skips_root_used_by_running_container(self):
+        self.workspace("pushed")
+        users = ({"pushed": {"web (running)"}}, 1, None)
+        with (
+            patch.object(aw, "docker_users", return_value=users),
+            self.assertRaises(aw.Refuse),
+        ):
+            self.noindex("--root", str(self.root))
+        self.assertFalse(self.root.is_symlink())
+
+    def test_noindex_ignores_stopped_container(self):
+        self.workspace("pushed")
+        users = ({"pushed": {"web (stopped)"}}, 1, None)
+        with patch.object(aw, "docker_users", return_value=users):
+            self.noindex("--root", str(self.root))
+        self.assertTrue(self.root.is_symlink())
+
+    def test_noindex_refuses_symlink_to_another_directory(self):
+        self.root.rmdir()
+        other = self.home / "other"
+        other.mkdir()
+        self.root.symlink_to(other)
+        with self.assertRaises(aw.Refuse):
+            self.noindex("--root", str(self.root))
+
+    def test_noindex_does_nothing_on_linux(self):
+        out = self.noindex("--root", str(self.root), system="Linux")
+        self.assertIn("only on macOS", out)
+        self.assertFalse(self.root.is_symlink())
+
+    def test_noindex_leaves_directory_set_by_environment(self):
+        with patch.dict(os.environ, {aw.ROOT_ENV: str(self.root)}):
+            out = self.noindex()
+        self.assertIn("left as it is", out)
+        self.assertFalse(self.root.is_symlink())
+
+    def test_migrate_into_noindex_root(self):
+        old = self.old_workspace_with_worktree()
+        self.root.rmdir()
+        self.noindex("--root", str(self.root))
+        out = self.run_main("--root", str(self.root), "migrate")
+        self.assertIn("MOVE   main-task", out)
+        self.assertFalse(old.exists())
+        sh("git", "status", cwd=self.root / "side-task" / "wt")
+
+    def test_noindex_recreates_missing_data_directory(self):
+        self.noindex("--root", str(self.root))
+        data = self.root.with_name("agents-ws.noindex")
+        data.rmdir()
+        out = self.noindex("--root", str(self.root))
+        self.assertIn("Created", out)
+        self.assertTrue(data.is_dir())
+
+    def test_noindex_recreates_missing_symlink(self):
+        self.root.rename(self.root.with_name("agents-ws.noindex"))
+        self.noindex("--root", str(self.root))
+        self.assertTrue(self.root.is_symlink())
+
+    def test_noindex_refuses_when_both_directories_exist(self):
+        self.root.with_name("agents-ws.noindex").mkdir()
+        with self.assertRaises(aw.Refuse):
+            self.noindex("--root", str(self.root))
+        self.assertFalse(self.root.is_symlink())
+
+    def test_noindex_refuses_file_root(self):
+        self.root.rmdir()
+        self.root.write_text("")
+        with self.assertRaises(aw.Refuse):
+            self.noindex("--root", str(self.root))
+
+    def test_noindex_waits_when_docker_does_not_answer(self):
+        self.workspace("pushed")
+        users = ({}, 0, "docker did not answer within 20s")
+        with (
+            patch.object(aw, "docker_users", return_value=users),
+            self.assertRaises(aw.Refuse),
+        ):
+            self.noindex("--root", str(self.root))
+        self.assertFalse(self.root.is_symlink())
+
+    def test_noindex_waits_when_docker_inspect_fails(self):
+        self.workspace("pushed")
+        with (
+            patch.object(
+                aw, "docker_users", return_value=({}, 1, "docker inspect failed")
+            ),
+            self.assertRaises(aw.Refuse),
+        ):
+            self.noindex("--root", str(self.root))
+        self.assertFalse(self.root.is_symlink())
+
+    def test_noindex_moves_when_docker_is_not_running(self):
+        self.workspace("pushed")
+        users = ({}, 0, "Cannot connect to the Docker daemon")
+        with patch.object(aw, "docker_users", return_value=users):
+            self.noindex("--root", str(self.root))
+        self.assertTrue(self.root.is_symlink())
+
+    def test_noindex_resolves_symlinked_parent(self):
+        link = self.home / "sf"
+        link.symlink_to(self.root.parent)
+        busy = {str(self.root / "x" / "file")}
+        with self.assertRaises(aw.Refuse):
+            self.noindex("--root", str(link / "agents-ws"), busy=busy)
+
+    def test_noindex_replaces_empty_root_recreated_during_move(self):
+        self.workspace("pushed")
+        real_rename = os.rename
+
+        def rename_then_recreate(src, dst):
+            real_rename(src, dst)
+            os.mkdir(src)
+
+        with patch.object(aw.os, "rename", rename_then_recreate):
+            self.noindex("--root", str(self.root))
+        self.assertTrue(self.root.is_symlink())
+        self.assertTrue((self.root / "pushed").is_dir())
+
+    def test_noindex_refuses_root_refilled_during_move(self):
+        self.workspace("pushed")
+        real_rename = os.rename
+
+        def rename_then_refill(src, dst):
+            real_rename(src, dst)
+            os.makedirs(os.path.join(src, "new"))
+
+        with (
+            patch.object(aw.os, "rename", rename_then_refill),
+            self.assertRaises(aw.Refuse),
+        ):
+            self.noindex("--root", str(self.root))
+        self.assertTrue((self.root.with_name("agents-ws.noindex") / "pushed").is_dir())
+
+    def test_worktrees_created_before_noindex_can_be_cleaned(self):
+        main = self.root / "task" / "repo"
+        sh("git", "clone", "-q", str(self.remote), str(main))
+        self.commit(main, "base")
+        sh("git", "push", "-q", "origin", "HEAD:refs/heads/base", cwd=main)
+        sh("git", "fetch", "-q", "origin", cwd=main)
+        sh(
+            "git",
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            str(self.root / "task" / "wt"),
+            cwd=main,
+        )
+        self.noindex("--root", str(self.root))
+        age(self.root.with_name("agents-ws.noindex") / "task")
+        entries, _plan, _signals, _now = aw.scan(
+            Path(os.path.realpath(self.root)), 3, strict=False
+        )
+        verdicts = {e["name"]: (e["verdict"], e["reason"]) for e in entries}
+        self.assertEqual(verdicts["task"][0], aw.DELETE, verdicts)
+
 
 if __name__ == "__main__":
     unittest.main()

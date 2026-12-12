@@ -425,6 +425,7 @@ The upstream repo provides `config/catalog.json` with short human-friendly descr
 - `herdr` — install only the herdr agent skill, herdr-core (`hc`) from the latest release when the Herdr app is installed without it (sha256 and Herdr signature checked, no upstream install script), and `"telemetry": false` in the Herdr app settings, enforced on every run
 - `herdr-layout` — install only the SparkFabrik layout of the Herdr desktop app
 - `docker-address-pools` — set Docker Desktop's `default-address-pools` to `172.16.0.0/12` in `~/.docker/daemon.json` when none is set; keeps other settings, skips a file that is not a JSON object, never restarts Docker Desktop
+- `agent-workspaces`: keep the agent workspaces in `~/sparkfabrik/agents-ws.noindex`, out of the Spotlight index
 - `codex` — move an npm-installed Codex out of the way of the `codex` cask
 - `ai-harness-provision` — sudo tasks (directory creation + chmod)
 - `skills` — backward-compat alias
@@ -437,6 +438,7 @@ Agents keep the clones and worktrees of each task in `~/sparkfabrik/agents-ws/<p
 - `cleanup [--dry-run] [--include-caches] [--include-logs]` deletes a workspace only when no process, container, agent transcript from the last day, config reference or `.agent-workspace-keep` marker uses it, nothing in it changed for 3 days, and every git repository inside is clean, stashless and pushed. It needs a terminal to confirm, re-checks each path before removal and logs to `~/.local/state/agent-workspaces/`.
 - `keep <name>` writes the marker.
 - Every other command reports entries left in the previous location and suggests `migrate` or deleting it.
+- `noindex` (macOS) moves the root to `<root>.noindex` and leaves a symlink at the old path, because Spotlight skips a directory whose name ends in `.noindex`. It refuses while a process has a file open inside the root or a running container uses it, and does nothing when `SPARKDOCK_AGENT_WORKSPACES` is set. Provisioning runs it with the `agent-workspaces` tag; it does not read the shell environment, so it always moves the default root. Never move the `.noindex` directory afterwards: git worktree links and agent session data record its real path.
 - `migrate [--dry-run]` moves workspaces from the previous location, `~/.local/spark/agent-workspaces/`, into the current one, skipping any that a process or container uses or whose name already exists there. It updates worktree links between moved repositories, runs `git worktree repair` and removes the old directory once it is empty.
 
 "Pushed" means reachable from the local remote-tracking refs: a branch deleted on the server after the last fetch still counts as pushed. Gitignored files, such as `.env` or a local database, are deleted with their workspace. Tags are not checked, because release tags fetched from upstream often sit on no branch, so a tag that exists only locally is lost with its workspace.

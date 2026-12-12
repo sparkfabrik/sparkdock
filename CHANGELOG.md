@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added `sjust sf-harness-agent-workspaces noindex`, which keeps the agent workspaces out of the Spotlight index on macOS
 - Added `sjust sec-ssh-keys-audit` (also `ajust` on Linux), in the new `security` group,, which lists the SSH keys in `~/.ssh`, in `~/.ssh/config` and in the SSH agent with their algorithm, length and passphrase state, warns about RSA keys below 3072 bits, DSA keys and private keys without a passphrase, and suggests ECDSA P-384 in place of RSA
 - `sjust sf-harness-agent-workspaces` (also `ajust` on Linux) reports on agent workspaces in `~/sparkfabrik/agents-ws` and deletes only idle ones whose git work is pushed, after confirmation, and moves them from `~/.local/spark/agent-workspaces`
 - `sjust shell-ssh-keychain-enable` and `shell-ssh-keychain-disable` add and remove `AddKeysToAgent` and `UseKeychain` in `~/.ssh/config` on macOS, so keys load from the Keychain into the session agent; `sparkdock` asks about it once and `sjust shell-info` shows its state
@@ -163,6 +164,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- On macOS, provisioning moves `~/sparkfabrik/agents-ws` to `~/sparkfabrik/agents-ws.noindex` and leaves a symlink at the old path, so Spotlight skips agent workspaces
 - `sf-harness-agent-workspaces` warns about workspaces left in `~/.local/spark/agent-workspaces` and shows the full `sjust` or `ajust` command to migrate them
 - The writing guard asks for the PR/MR description rewrite once per session instead of once per user message
 - The Sparkdock shell config loads the fs-cli functions and completion by default when `~/.fscli/setup.sh` is fs-cli 0.8.60 or later; `SPARKDOCK_ENABLE_FSCLI=0` turns this off
