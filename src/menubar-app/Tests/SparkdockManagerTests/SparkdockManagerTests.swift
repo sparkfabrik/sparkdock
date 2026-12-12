@@ -212,6 +212,66 @@ final class SparkdockManagerTests: XCTestCase {
         XCTAssertEqual(httpProxyUpgradeCommand, "sjust http-proxy-install-update", "HTTP proxy upgrade command should be correct")
     }
 
+    private func usageStatus(_ json: String) throws -> ClaudeUsageStatus {
+        try JSONDecoder().decode(ClaudeUsageStatus.self, from: Data(json.utf8))
+    }
+
+    func testClaudeUsageLevelThresholds() {
+        XCTAssertEqual(ClaudeUsageLevel(percent: 79), .normal)
+        XCTAssertEqual(ClaudeUsageLevel(percent: 80), .warning)
+        XCTAssertEqual(ClaudeUsageLevel(percent: 89), .warning)
+        XCTAssertEqual(ClaudeUsageLevel(percent: 90), .critical)
+    }
+
+    func testClaudeUsageMenuBarLabelHidesUsageBelowWarning() throws {
+        let status = try usageStatus(#"{"c_pct":18,"c_reset":"2h33m","w_pct":79,"w_reset":"5d11h","stale":false,"auth":"valid"}"#)
+
+        let label = ClaudeUsageMenuBarLabel(reading: status, isCurrent: true)
+
+        XCTAssertTrue(label.segments.isEmpty)
+        XCTAssertEqual(label.tooltip, "Claude Code: 5h 18% (resets in 2h 33m) · 7d 79% (resets in 5d 11h)")
+    }
+
+    func testClaudeUsageMenuBarLabelShowsWindowsNearTheLimit() throws {
+        let weekly = try usageStatus(#"{"c_pct":18,"c_reset":"2h33m","w_pct":92,"w_reset":"5d11h","stale":false,"auth":"valid"}"#)
+        let both = try usageStatus(#"{"c_pct":84,"c_reset":"40m","w_pct":93,"w_reset":"1d2h","stale":false,"auth":"valid"}"#)
+
+        let weeklyLabel = ClaudeUsageMenuBarLabel(reading: weekly, isCurrent: true)
+        XCTAssertEqual(weeklyLabel.text, "7d 92%")
+        XCTAssertEqual(weeklyLabel.segments.map(\.tone), [.critical])
+
+        let bothLabel = ClaudeUsageMenuBarLabel(reading: both, isCurrent: true)
+        XCTAssertEqual(bothLabel.text, "5h 84% · 7d 93%")
+        XCTAssertEqual(bothLabel.segments.map(\.tone), [.warning, .normal, .critical])
+    }
+
+    func testClaudeUsageMenuBarLabelKeepsWarningAndNotesUntrustedReadings() throws {
+        let cases: [(String, Bool, String)] = [
+            (#"{"c_pct":85,"c_reset":"1h","w_pct":10,"w_reset":"5d","stale":false,"auth":"valid"}"#, false, "last check failed"),
+            (#"{"c_pct":85,"c_reset":"1h","w_pct":10,"w_reset":"5d","stale":true,"auth":"valid"}"#, true, "data may be stale"),
+            (#"{"c_pct":85,"c_reset":"1h","w_pct":10,"w_reset":"5d","stale":false,"auth":"expired"}"#, true, "credentials expired"),
+            (#"{"c_pct":85,"c_reset":"1h","w_pct":10,"w_reset":"5d","stale":false,"auth":"valid","error":"API returned 429"}"#, true, "API returned 429"),
+        ]
+
+        for (json, isCurrent, note) in cases {
+            let label = ClaudeUsageMenuBarLabel(reading: try usageStatus(json), isCurrent: isCurrent)
+            XCTAssertEqual(label.text, "5h 85%")
+            XCTAssertEqual(label.tooltip, "Claude Code: 5h 85% (resets in 1h) · 7d 10% (resets in 5d)\nClaude Code: \(note)")
+        }
+    }
+
+    func testClaudeUsageMenuBarLabelWithoutReading() throws {
+        let missing = try usageStatus(#"{"c_pct":0,"c_reset":"?","w_pct":0,"w_reset":"?","stale":false,"auth":"missing","error":"no credentials found"}"#)
+
+        let none = ClaudeUsageMenuBarLabel(reading: nil, isCurrent: false)
+        XCTAssertTrue(none.segments.isEmpty)
+        XCTAssertEqual(none.tooltip, "Claude Code: usage unavailable")
+
+        let signedOut = ClaudeUsageMenuBarLabel(reading: missing, isCurrent: true)
+        XCTAssertTrue(signedOut.segments.isEmpty)
+        XCTAssertEqual(signedOut.tooltip, "Claude Code: sign in required")
+    }
+
     func testClaudeUsageStatusDecodingAndDisplay() throws {
         let data = Data(#"{"c_pct":42,"c_reset":"3h 12m","w_pct":67,"w_reset":"2d 4h","stale":false,"auth":"valid"}"#.utf8)
 

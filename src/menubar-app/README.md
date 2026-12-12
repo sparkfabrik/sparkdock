@@ -7,6 +7,7 @@ A simple macOS menu bar application that provides visual indicators for Sparkdoc
 - **Visual Status**: Menu bar icon shows update status
   - ⚙️ (Gray gear) - System up to date
   - 🔄 (Orange refresh) - Updates available
+- **Claude Code usage**: when `claude-usage` is installed, the icon tooltip shows the 5-hour session and 7-day usage, with a note when the reading is stale or the credentials need attention. A window at 80% or more also appears next to the icon, such as `5h 84%`, orange from 80% and red from 90%. It refreshes every minute.
 - **Menu Actions**:
   - Check for Updates (manual check)
   - Update Now (runs `sparkdock` in Terminal)
