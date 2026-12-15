@@ -234,7 +234,9 @@ cat
 
 **Customization:**
 
-Create `~/.config/spark/shell.zsh` for personal customizations — Sparkdock sources it after its own defaults so it’s the safe place for aliases, exports, and tweaks.
+Create `~/.config/spark/shell/custom.zsh` for personal customizations — Sparkdock sources it after its own defaults so it’s the safe place for aliases, exports, and tweaks.
+
+The previous locations, `~/.config/spark/shell.zsh` and `~/.config/spark/shell.d/*.zsh`, still load, each before its replacement.
 
 ### HTTP Proxy
 

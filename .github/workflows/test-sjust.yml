@@ -100,6 +100,29 @@ jobs:
           run "setopt ksh_arrays nounset err_exit;"
           rm -rf "${home}"
 
+      - name: Test the user customization files
+        run: |
+          home="$(mktemp -d)"
+          spark="${home}/.config/spark"
+          mkdir -p "${spark}/shell.d" "${spark}/shell/custom.d" "${home}/shell"
+          # Run the real entry point without its sibling files.
+          cp config/shell/sparkdock.zshrc "${home}/shell/"
+          order() { HOME="${home}" SPARKDOCK_ENABLE_COMPLETIONS=0 zsh -f -c "autoload -Uz compinit && compinit -u -D; typeset order=''; source '${home}/shell/sparkdock.zshrc'; print -r -- \"\${order}\""; }
+          none="$(order)"
+          echo 'order+="1"' > "${spark}/shell.zsh"
+          echo 'order+="3"' > "${spark}/shell.d/10-tool.zsh"
+          old="$(order)"
+          echo 'order+="2"' > "${spark}/shell/custom.zsh"
+          echo 'order+="4"' > "${spark}/shell/custom.d/05-tool.zsh"
+          both="$(order)"
+          ln -sf shell/custom.zsh "${spark}/shell.zsh"
+          linked="$(order)"
+          rm -rf "${home}"
+          [[ "${none}" == "" ]] || { echo "Nothing should load without files, got: ${none}"; exit 1; }
+          [[ "${old}" == "13" ]] || { echo "The previous locations should load, got: ${old}"; exit 1; }
+          [[ "${both}" == "1234" ]] || { echo "Each new location should load after the previous one, got: ${both}"; exit 1; }
+          [[ "${linked}" == "234" ]] || { echo "A symlinked file should load once, got: ${linked}"; exit 1; }
+
       - name: Test the shell-enable block
         run: |
           # A stub sparkdock.zshrc prints the toggles it receives.

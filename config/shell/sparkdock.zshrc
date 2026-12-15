@@ -56,20 +56,22 @@ if [[ -f "${SPARKDOCK_SHELL_DIR}/bashcompinit-completions.zsh" ]]; then
   source "${SPARKDOCK_SHELL_DIR}/bashcompinit-completions.zsh"
 fi
 
-# Optional: Source user customizations
-if [[ -f "${HOME}/.config/spark/shell.zsh" ]]; then
-  source "${HOME}/.config/spark/shell.zsh"
-fi
-
-# Source drop-in snippets deployed by MDM, package installers, or other tools.
-# Each owner manages its own file so there is no shared edit surface; this is
-# the standard Unix .d/ convention (cron.d, profile.d, tmpfiles.d, ...).
-# Files are sourced in lexicographic order, AFTER shell.zsh, so drop-ins
-# override conflicting settings from shell.zsh (later source wins).
-# The (N) glob qualifier silently no-ops when the directory is empty.
-if [[ -d "${HOME}/.config/spark/shell.d" ]]; then
-  for _sparkdock_snippet in "${HOME}/.config/spark/shell.d"/*.zsh(N); do
-    source "${_sparkdock_snippet}"
-  done
-  unset _sparkdock_snippet
-fi
+# Source user customizations, then the drop-in snippets deployed by MDM, package
+# installers, or other tools. Each owner manages its own drop-in file so there is
+# no shared edit surface; this is the standard Unix .d/ convention (cron.d,
+# profile.d, tmpfiles.d, ...). Later files win: drop-ins override custom.zsh, and
+# within a folder the order is lexicographic.
+# shell.zsh and shell.d are the previous locations. They still load, each just
+# before its replacement. A file reachable from both, through a symlink, loads once.
+# The (N) glob qualifier drops paths that do not exist.
+_sparkdock_sourced=":"
+for _sparkdock_snippet in \
+  "${HOME}/.config/spark/shell.zsh"(N) \
+  "${HOME}/.config/spark/shell/custom.zsh"(N) \
+  "${HOME}/.config/spark/shell.d"/*.zsh(N) \
+  "${HOME}/.config/spark/shell/custom.d"/*.zsh(N); do
+  [[ "${_sparkdock_sourced}" == *":${_sparkdock_snippet:A}:"* ]] && continue
+  _sparkdock_sourced+="${_sparkdock_snippet:A}:"
+  source "${_sparkdock_snippet}"
+done
+unset _sparkdock_snippet _sparkdock_sourced

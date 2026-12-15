@@ -166,6 +166,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Personal shell settings move to `~/.config/spark/shell/custom.zsh` and drop-in snippets to `~/.config/spark/shell/custom.d/*.zsh`; `~/.config/spark/shell.zsh` and `~/.config/spark/shell.d/*.zsh` still load
 - `sjust shell-enable` writes `SPARKDOCK_ENABLE_*` settings that keep a value already set above its block in `~/.zshrc` or in the environment, and no longer exports them
 - `opencode` is installed from Homebrew core, and the `anomalyco/tap` tap is removed; its zsh completions come from `opencode --completions zsh`
 - On macOS, provisioning moves `~/sparkfabrik/agents-ws` to `~/sparkfabrik/agents-ws.noindex` and leaves a symlink at the old path, so Spotlight skips agent workspaces
