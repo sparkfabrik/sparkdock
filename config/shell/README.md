@@ -45,6 +45,12 @@ export SPARKDOCK_ENABLE_FZF=1        # Set to 0 to disable
 # Atuin history sync (encrypted cloud sync, advanced search) - DISABLED BY DEFAULT
 export SPARKDOCK_ENABLE_ATUIN=1      # Set to 1 to enable
 
+# ls, lsa, lt, lta through eza - ENABLED BY DEFAULT
+export SPARKDOCK_ENABLE_EZA=1        # Set to 0 to keep the plain ls
+
+# cat through bat (ccat keeps the plain cat) - ENABLED BY DEFAULT
+export SPARKDOCK_ENABLE_BAT=1        # Set to 0 to keep the plain cat
+
 source /opt/sparkdock/config/shell/sparkdock.zshrc
 ```
 
@@ -65,8 +71,8 @@ source /opt/sparkdock/config/shell/sparkdock.zshrc
 
 ## Features
 
-**Core Tools (always enabled):** eza, fd, ripgrep, bat, zoxide, chafa
-**Enabled by Default:** starship, fzf
+**Core Tools (always enabled):** fd, ripgrep, zoxide, chafa
+**Enabled by Default:** starship, fzf, eza (`ls`), bat (`cat`)
 **Disabled by Default:** atuin
 **Oh-My-Zsh Plugins:** zsh-autosuggestions, zsh-syntax-highlighting, zsh-completions, ssh-agent
 
@@ -109,6 +115,8 @@ Create `~/.config/spark/shell.zsh` for personal customizations (Sparkdock source
 export SPARKDOCK_ENABLE_STARSHIP=1  # Enabled by default
 export SPARKDOCK_ENABLE_FZF=1       # Enabled by default
 export SPARKDOCK_ENABLE_ATUIN=1     # Disabled by default - set to 1 to enable
+export SPARKDOCK_ENABLE_EZA=1       # Enabled by default
+export SPARKDOCK_ENABLE_BAT=1       # Enabled by default
 
 # Custom aliases
 alias myproject='cd ~/projects/myproject'
@@ -190,5 +198,7 @@ See [EXAMPLES.md](EXAMPLES.md) for comprehensive usage examples.
 - `SPARKDOCK_ENABLE_STARSHIP=1` - Enable starship prompt (enabled by default)
 - `SPARKDOCK_ENABLE_FZF=1` - Enable fzf fuzzy finder (enabled by default)
 - `SPARKDOCK_ENABLE_ATUIN=1` - Enable atuin history sync (disabled by default)
+- `SPARKDOCK_ENABLE_EZA=1` - Use eza for `ls`, `lsa`, `lt` and `lta` (enabled by default)
+- `SPARKDOCK_ENABLE_BAT=1` - Use bat for `cat`, with `ccat` for the plain `cat` (enabled by default)
 - `FZF_*` variables - Configure fzf with fd and bat integration
 - `DISABLE_LS_COLORS=true` - Avoid conflicts with eza

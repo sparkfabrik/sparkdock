@@ -79,7 +79,8 @@ fi
 
 # Modern replacements for classic commands
 # eza - modern replacement for ls with colors and icons
-if command_exists eza; then
+# Opt-out with SPARKDOCK_ENABLE_EZA=0.
+if [[ "${SPARKDOCK_ENABLE_EZA:-1}" == "1" ]] && command_exists eza; then
   # bug on macos: https://github.com/eza-community/eza/issues/1224
   export EZA_CONFIG_DIR=$HOME/.config/eza
   unalias ls 2>/dev/null || true
@@ -129,7 +130,8 @@ if command_exists eza; then
 fi
 
 # bat - modern replacement for cat with syntax highlighting
-if command_exists bat; then
+# Opt-out with SPARKDOCK_ENABLE_BAT=0.
+if [[ "${SPARKDOCK_ENABLE_BAT:-1}" == "1" ]] && command_exists bat; then
   alias cat='bat --style=auto'
   alias ccat='/bin/cat'  # Keep original cat available
 fi
