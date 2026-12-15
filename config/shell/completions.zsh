@@ -11,7 +11,11 @@ if command_exists opencode; then
   _opencode_completion_file="${HOME}/.local/share/zsh/site-functions/_opencode"
   if [[ ! -f "${_opencode_completion_file}" ]]; then
     mkdir -p "${HOME}/.local/share/zsh/site-functions"
-    opencode completion > "${_opencode_completion_file}" 2>/dev/null || rm -f "${_opencode_completion_file}"
+    # opencode 2 prints completions with --completions; older releases use the
+    # completion subcommand. Try the old form first: it fails fast on opencode 2.
+    opencode completion > "${_opencode_completion_file}" 2>/dev/null \
+      || opencode --completions zsh > "${_opencode_completion_file}" 2>/dev/null \
+      || rm -f "${_opencode_completion_file}"
   fi
 fi
 

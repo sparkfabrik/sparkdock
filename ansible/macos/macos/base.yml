@@ -1678,7 +1678,13 @@
           become: false
 
         - name: Generate opencode zsh completions
-          ansible.builtin.command: opencode completion
+          # opencode 2 (Homebrew core) prints completions with --completions;
+          # the completion subcommand of older releases is gone.
+          ansible.builtin.command:
+            argv:
+              - opencode
+              - --completions
+              - zsh
           register: opencode_completion_output
           changed_when: false
           become: false
