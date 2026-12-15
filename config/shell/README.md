@@ -45,18 +45,12 @@ SPARKDOCK_ENABLE_FZF=1        # Set to 0 to disable
 # Atuin history sync (encrypted cloud sync, advanced search) - DISABLED BY DEFAULT
 SPARKDOCK_ENABLE_ATUIN=1      # Set to 1 to enable
 
-# ls, lsa, lt, lta through eza - ENABLED BY DEFAULT
-SPARKDOCK_ENABLE_EZA=1        # Set to 0 to keep the plain ls
-
-# cat through bat (ccat keeps the plain cat) - ENABLED BY DEFAULT
-SPARKDOCK_ENABLE_BAT=1        # Set to 0 to keep the plain cat
-
 source /opt/sparkdock/config/shell/sparkdock.zshrc
 ```
 
-> `sjust shell-enable` adds the settings above with their default values. Each one keeps a value that is already set, so change a toggle with a line in `~/.zshrc` above the Sparkdock block, such as `SPARKDOCK_ENABLE_BAT=0`. `~/.config/spark/shell.zsh` loads too late for these toggles.
+> `sjust shell-enable` adds the settings above with their default values. Each one keeps a value that is already set, so change a toggle with a line in `~/.zshrc` above the Sparkdock block, such as `SPARKDOCK_ENABLE_FZF=0`. `~/.config/spark/shell.zsh` loads too late for these toggles.
 >
-> - Blocks written by an older `sjust shell-enable` set `STARSHIP`, `FZF` and `ATUIN` unconditionally: change those three inside the block.
+> - Blocks written by an older `sjust shell-enable` set these toggles unconditionally: change them inside the block.
 > - A toggle is read when the shell starts. After changing one, run `exec zsh` or open a new terminal.
 > - Set toggles without `export`. An exported value passes to child shells, so `exec zsh` keeps it after you delete the line.
 
@@ -75,8 +69,8 @@ source /opt/sparkdock/config/shell/sparkdock.zshrc
 
 ## Features
 
-**Core Tools (always enabled):** fd, ripgrep, zoxide, chafa
-**Enabled by Default:** starship, fzf, eza (`ls`), bat (`cat`)
+**Core Tools (always enabled):** eza, fd, ripgrep, bat, zoxide, chafa
+**Enabled by Default:** starship, fzf
 **Disabled by Default:** atuin
 **Oh-My-Zsh Plugins:** zsh-autosuggestions, zsh-syntax-highlighting, zsh-completions, ssh-agent
 
@@ -122,12 +116,26 @@ alias myproject='cd ~/projects/myproject'
 
 # Custom functions
 function mkcd() { mkdir -p "$1" && cd "$1"; }
-
-# Override defaults if needed
-unalias ls  # Use traditional ls
 ```
 
 Sparkdock sources this file after its own defaults, so keep personal aliases, exports, and overrides here.
+
+### List and turn off aliases
+
+Run `sparkdock-aliases` to list the aliases and functions Sparkdock defines:
+
+- `on`: the Sparkdock definition is in use.
+- `off`: you turned it off.
+- `yours`: you redefined or removed it after Sparkdock loaded.
+
+To turn some off, write their names in `~/.config/spark/disabled-aliases`, one per line, and run `exec zsh`. Blank lines and `#` comments are ignored:
+
+```text
+ls
+cat   # keep the plain cat
+```
+
+An alias or function you had under the same name before Sparkdock loaded comes back. Each name is independent: with `ls` off, `lsa` runs the plain `ls` and `lt` still uses eza.
 
 ### Drop-in snippets — `~/.config/spark/shell.d/*.zsh`
 
@@ -172,7 +180,7 @@ See [EXAMPLES.md](EXAMPLES.md) for comprehensive usage examples.
    - **zoxide** (directory navigation)
    - **starship** (prompt - ENABLED BY DEFAULT via SPARKDOCK_ENABLE_STARSHIP=1)
    - **atuin** (history - DISABLED BY DEFAULT, requires SPARKDOCK_ENABLE_ATUIN=1)
-3. aliases.zsh (command aliases)
+3. aliases.zsh (command aliases, then `~/.config/spark/disabled-aliases`)
 4. ~/.config/spark/shell.zsh (user customizations)
 5. ~/.config/spark/shell.d/*.zsh (drop-in snippets, lexicographic order)
 
@@ -197,7 +205,5 @@ See [EXAMPLES.md](EXAMPLES.md) for comprehensive usage examples.
 - `SPARKDOCK_ENABLE_STARSHIP=1` - Enable starship prompt (enabled by default)
 - `SPARKDOCK_ENABLE_FZF=1` - Enable fzf fuzzy finder (enabled by default)
 - `SPARKDOCK_ENABLE_ATUIN=1` - Enable atuin history sync (disabled by default)
-- `SPARKDOCK_ENABLE_EZA=1` - Use eza for `ls`, `lsa`, `lt` and `lta` (enabled by default)
-- `SPARKDOCK_ENABLE_BAT=1` - Use bat for `cat`, with `ccat` for the plain `cat` (enabled by default)
 - `FZF_*` variables - Configure fzf with fd and bat integration
 - `DISABLE_LS_COLORS=true` - Avoid conflicts with eza

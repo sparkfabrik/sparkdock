@@ -71,37 +71,52 @@ jobs:
           zsh -n config/shell/aliases.zsh
           zsh -n config/shell/sparkdock.zshrc
 
-      - name: Test the eza and bat alias toggles
+      - name: Test the alias list and opt-out file
         run: |
-          # Stub eza and bat so the alias blocks run without the real tools.
-          stub_dir="$(mktemp -d)"
-          printf '#!/bin/sh\n' > "${stub_dir}/eza"
-          printf '#!/bin/sh\n' > "${stub_dir}/bat"
-          chmod +x "${stub_dir}/eza" "${stub_dir}/bat"
-          check='source config/shell/aliases.zsh; (( ${+aliases[cat]} )) && echo cat=bat || echo cat=plain; (( ${+functions[ls]} )) && echo ls=eza || echo ls=plain'
-          on="$(PATH="${stub_dir}:${PATH}" zsh -f -c "${check}")"
-          off="$(PATH="${stub_dir}:${PATH}" SPARKDOCK_ENABLE_EZA=0 SPARKDOCK_ENABLE_BAT=0 zsh -f -c "${check}")"
-          rm -rf "${stub_dir}"
-          [[ "${on}" == $'cat=bat\nls=eza' ]] || { echo "Default should enable both, got: ${on}"; exit 1; }
-          [[ "${off}" == $'cat=plain\nls=plain' ]] || { echo "Toggles at 0 should disable both, got: ${off}"; exit 1; }
+          # Stub the tools so their alias blocks run without the real ones.
+          home="$(mktemp -d)"
+          mkdir -p "${home}/bin" "${home}/.config/spark"
+          for tool in eza bat git; do
+            printf '#!/bin/sh\n' > "${home}/bin/${tool}"
+            chmod +x "${home}/bin/${tool}"
+          done
+          cat > "${home}/test.zsh" <<'EOF'
+          alias ls='ls --mine'
+          source config/shell/aliases.zsh
+          state() { sparkdock-aliases 2>/dev/null | awk -v n="$1" '$2 == n { print $1 }'; }
+          fail() { print -u2 -r -- "$1"; exit 1; }
+          [[ "$(state ls) $(state cat) $(state gs)" == "on on on" ]] || fail "Everything should be on by default"
+          print -l '# comment' 'ls' '  cat  # why' '' '..' 'unknown' > "${HOME}/.config/spark/disabled-aliases"
+          source config/shell/aliases.zsh
+          [[ "$(state ls) $(state cat) $(state ..) $(state gs)" == "off off off on" ]] || fail "Only the listed names should be off"
+          (( ! ${+functions[ls]} && ! ${+aliases[cat]} && ! ${+aliases[..]} )) || fail "Names turned off are still defined"
+          [[ "${aliases[ls]}" == "ls --mine" ]] || fail "The earlier ls alias should come back"
+          alias gs=custom
+          [[ "$(state gs)" == "yours" ]] || fail "A later user alias should show as yours"
+          EOF
+          run() { HOME="${home}" PATH="${home}/bin:${PATH}" zsh -f -c "$1 source '${home}/test.zsh'"; }
+          run ""
+          rm "${home}/.config/spark/disabled-aliases"
+          run "setopt ksh_arrays nounset err_exit;"
+          rm -rf "${home}"
 
       - name: Test the shell-enable block
         run: |
           # A stub sparkdock.zshrc prints the toggles it receives.
           home="$(mktemp -d)"
           mkdir -p "${home}/root/config/shell"
-          echo 'echo "${SPARKDOCK_ENABLE_STARSHIP}${SPARKDOCK_ENABLE_FZF}${SPARKDOCK_ENABLE_ATUIN}${SPARKDOCK_ENABLE_EZA}${SPARKDOCK_ENABLE_BAT}"' \
+          echo 'echo "${SPARKDOCK_ENABLE_STARSHIP}${SPARKDOCK_ENABLE_FZF}${SPARKDOCK_ENABLE_ATUIN}"' \
             > "${home}/root/config/shell/sparkdock.zshrc"
           touch "${home}/block"
           SPARKDOCK_ROOT="${home}/root" bash -c 'source sjust/libs/libshell.sh; sparkdock_write_shell_config "$1"' _ "${home}/block"
           default="$(zsh -f "${home}/block")"
-          override="$(zsh -f -c "SPARKDOCK_ENABLE_FZF=0; SPARKDOCK_ENABLE_BAT=0; source '${home}/block'")"
+          override="$(zsh -f -c "SPARKDOCK_ENABLE_FZF=0; source '${home}/block'")"
           # A child shell must not inherit a toggle that .zshrc no longer sets.
-          child="$(zsh -f -c "SPARKDOCK_ENABLE_BAT=0; source '${home}/block' >/dev/null; zsh -f '${home}/block'")"
+          child="$(zsh -f -c "SPARKDOCK_ENABLE_FZF=0; source '${home}/block' >/dev/null; zsh -f '${home}/block'")"
           rm -rf "${home}"
-          [[ "${default}" == "11011" ]] || { echo "Unexpected defaults: ${default}"; exit 1; }
-          [[ "${override}" == "10010" ]] || { echo "Values set above the block should win, got: ${override}"; exit 1; }
-          [[ "${child}" == "11011" ]] || { echo "A child shell should get the defaults, got: ${child}"; exit 1; }
+          [[ "${default}" == "110" ]] || { echo "Unexpected defaults: ${default}"; exit 1; }
+          [[ "${override}" == "100" ]] || { echo "Values set above the block should win, got: ${override}"; exit 1; }
+          [[ "${child}" == "110" ]] || { echo "A child shell should get the defaults, got: ${child}"; exit 1; }
 
       - name: Test skill category scripts
         run: |

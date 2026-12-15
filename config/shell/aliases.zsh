@@ -7,6 +7,44 @@ command_exists() {
   command -v "$1" &> /dev/null
 }
 
+# List the aliases and functions this file defines, with their state:
+#   on     Sparkdock's definition is in use
+#   off    turned off in ~/.config/spark/disabled-aliases
+#   yours  you redefined or removed it after Sparkdock loaded
+sparkdock-aliases() {
+  emulate -L zsh
+  local name state kind value current
+  for name in "${(@ok)_sparkdock_aliases}"; do
+    kind="${_sparkdock_aliases[${name}]%%:*}"
+    value="${_sparkdock_aliases[${name}]#*:}"
+    current="${aliases[${name}]-}"
+    [[ "${kind}" == function ]] && current="${functions[${name}]-}"
+    if (( ${_sparkdock_disabled_aliases[(Ie)${name}]} )); then
+      state=off
+    elif [[ "${current}" == "${value}" ]]; then
+      state=on
+    else
+      state=yours
+    fi
+    [[ "${kind}" == function ]] && value="(function)"
+    printf '%-5s  %-16s  %s\n' "${state}" "${name}" "${value}"
+  done
+  for name in "${(@)_sparkdock_disabled_aliases}"; do
+    if (( ! ${+_sparkdock_aliases[${name}]} )); then
+      print -u2 -r -- "Not a Sparkdock alias on this machine: ${name}"
+    fi
+  done
+  print -u2 -r -- "Turn one off: add its name to ~/.config/spark/disabled-aliases, then run: exec zsh"
+}
+
+# Snapshot what is defined before this file runs. The last block of the file
+# compares against it, so new aliases need no registration.
+() {
+  emulate -L zsh
+  typeset -gA _sparkdock_old_aliases=("${(@kv)aliases}")
+  typeset -gA _sparkdock_old_functions=("${(@kv)functions}")
+}
+
 # Initialize thefuck (command correction)
 if command_exists thefuck; then
   # Only initialize if 'fuck' alias doesn't already exist
@@ -79,8 +117,7 @@ fi
 
 # Modern replacements for classic commands
 # eza - modern replacement for ls with colors and icons
-# Opt-out with SPARKDOCK_ENABLE_EZA=0.
-if [[ "${SPARKDOCK_ENABLE_EZA:-1}" == "1" ]] && command_exists eza; then
+if command_exists eza; then
   # bug on macos: https://github.com/eza-community/eza/issues/1224
   export EZA_CONFIG_DIR=$HOME/.config/eza
   unalias ls 2>/dev/null || true
@@ -130,8 +167,7 @@ if [[ "${SPARKDOCK_ENABLE_EZA:-1}" == "1" ]] && command_exists eza; then
 fi
 
 # bat - modern replacement for cat with syntax highlighting
-# Opt-out with SPARKDOCK_ENABLE_BAT=0.
-if [[ "${SPARKDOCK_ENABLE_BAT:-1}" == "1" ]] && command_exists bat; then
+if command_exists bat; then
   alias cat='bat --style=auto'
   alias ccat='/bin/cat'  # Keep original cat available
 fi
@@ -362,3 +398,48 @@ if (( ! ${+functions[private_mode]} )); then
     esac
   }
 fi
+
+# Keep this block last. It records what this file defined, then puts back the
+# previous definition, if any, of each name in ~/.config/spark/disabled-aliases.
+() {
+  emulate -L zsh
+  local name file="${HOME}/.config/spark/disabled-aliases"
+  typeset -gA _sparkdock_aliases _sparkdock_replaced_aliases _sparkdock_replaced_functions
+  typeset -ga _sparkdock_disabled_aliases=()
+  local -A added
+
+  for name in "${(@k)aliases}"; do
+    if (( ! ${+_sparkdock_old_aliases[${name}]} )) || [[ "${aliases[${name}]}" != "${_sparkdock_old_aliases[${name}]}" ]]; then
+      added[${name}]="alias:${aliases[${name}]}"
+    fi
+  done
+  for name in "${(@k)functions}"; do
+    if (( ! ${+_sparkdock_old_functions[${name}]} )) || [[ "${functions[${name}]}" != "${_sparkdock_old_functions[${name}]}" ]]; then
+      added[${name}]="function:${functions[${name}]}"
+    fi
+  done
+
+  for name in "${(@k)added}"; do
+    # On a second source the old definition can be Sparkdock's own: keep the first.
+    if (( ! ${+_sparkdock_aliases[${name}]} )); then
+      (( ${+_sparkdock_old_aliases[${name}]} )) && _sparkdock_replaced_aliases[${name}]="${_sparkdock_old_aliases[${name}]}"
+      (( ${+_sparkdock_old_functions[${name}]} )) && _sparkdock_replaced_functions[${name}]="${_sparkdock_old_functions[${name}]}"
+    fi
+    _sparkdock_aliases[${name}]="${added[${name}]}"
+  done
+  unset _sparkdock_old_aliases _sparkdock_old_functions
+
+  [[ -r "${file}" ]] || return 0
+  # One name per line. Blank lines and # comments are ignored.
+  for name in "${(@f)$(<"${file}")}"; do
+    name="${${name%%\#*}//[[:space:]]/}"
+    [[ -n "${name}" ]] || continue
+    _sparkdock_disabled_aliases+=("${name}")
+    (( ${+_sparkdock_aliases[${name}]} )) || continue
+    (( ${+aliases[${name}]} )) && unalias -- "${name}"
+    (( ${+functions[${name}]} )) && unfunction -- "${name}"
+    (( ${+_sparkdock_replaced_aliases[${name}]} )) && aliases[${name}]="${_sparkdock_replaced_aliases[${name}]}"
+    (( ${+_sparkdock_replaced_functions[${name}]} )) && functions[${name}]="${_sparkdock_replaced_functions[${name}]}"
+  done
+  return 0
+}

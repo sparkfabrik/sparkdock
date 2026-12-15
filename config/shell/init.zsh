@@ -22,8 +22,6 @@ export HOMEBREW_NO_UPGRADE_AUTO_UPDATES_CASKS=1
 : "${SPARKDOCK_ENABLE_STARSHIP:=1}"  # Enabled by default
 : "${SPARKDOCK_ENABLE_FZF:=1}"       # Enabled by default
 : "${SPARKDOCK_ENABLE_ATUIN:=0}"     # Disabled by default
-: "${SPARKDOCK_ENABLE_EZA:=1}"       # Enabled by default (ls, lsa, lt, lta use eza)
-: "${SPARKDOCK_ENABLE_BAT:=1}"       # Enabled by default (cat uses bat)
 
 # Ensure ~/.local/bin exists and is on PATH (user-local binaries, XDG convention).
 [[ -d ~/.local/bin ]] || mkdir -p ~/.local/bin

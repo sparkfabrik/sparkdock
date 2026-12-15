@@ -74,7 +74,7 @@ fi
 
 ## Naming Conventions
 
-- Use descriptive environment variables: `SPARKDOCK_SHELL_LOADED`, `SPARKDOCK_ENABLE_STARSHIP`, `SPARKDOCK_ENABLE_FZF`, `SPARKDOCK_ENABLE_ATUIN`, `SPARKDOCK_ENABLE_EZA`, `SPARKDOCK_ENABLE_BAT`
+- Use descriptive environment variables: `SPARKDOCK_SHELL_LOADED`, `SPARKDOCK_ENABLE_STARSHIP`, `SPARKDOCK_ENABLE_FZF`, `SPARKDOCK_ENABLE_ATUIN`
 - Prefix all Sparkdock-specific variables with `SPARKDOCK_`
 - Use uppercase for environment variables
 - Use lowercase with underscores for local variables in scripts

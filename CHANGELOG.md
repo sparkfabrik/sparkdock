@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Added `SPARKDOCK_ENABLE_EZA` and `SPARKDOCK_ENABLE_BAT`, on by default, which turn off the eza `ls` and bat `cat` aliases when set to `0`; `sjust shell-enable` writes both
+- Added `sparkdock-aliases`, which lists the shell aliases and functions Sparkdock defines, and `~/.config/spark/disabled-aliases`, which turns off the ones named in it
 - The Sparkdock menu bar icon shows Claude Code usage for the 5-hour session and the 7-day limit in its tooltip, and next to the icon from 80%, such as `5h 84%`
 - Added `sjust sf-harness-agent-workspaces noindex`, which keeps the agent workspaces out of the Spotlight index on macOS
 - Added `sjust sec-ssh-keys-audit` (also `ajust` on Linux), in the new `security` group,, which lists the SSH keys in `~/.ssh`, in `~/.ssh/config` and in the SSH agent with their algorithm, length and passphrase state, warns about RSA keys below 3072 bits, DSA keys and private keys without a passphrase, and suggests ECDSA P-384 in place of RSA
@@ -286,6 +286,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `sjust shell-enable` recognizes an existing Sparkdock block that uses another path, such as `/opt/sparkdock`, and no longer offers to add a second one
 - `sf-harness-agent-workspaces` accepts a root reached through a symlink and treats paths through symlinks to the root as the root
 - The Sparkdock shell keeps an SSH agent forwarded with `ssh -A` instead of starting an empty one
 - Shells started from another shell (`zsh`, `exec zsh`, tmux or Herdr panes) load Sparkdock's oh-my-zsh setup again; it no longer exports `ZSH`

@@ -216,14 +216,21 @@ sjust shell-disable      # Remove from ~/.zshrc
 - `SPARKDOCK_ENABLE_STARSHIP=1` (Starship prompt ON)
 - `SPARKDOCK_ENABLE_FZF=1` (fzf fuzzy finder ON)
 - `SPARKDOCK_ENABLE_ATUIN=0` (Atuin history sync OFF)
-- `SPARKDOCK_ENABLE_EZA=1` (`ls` through eza ON)
-- `SPARKDOCK_ENABLE_BAT=1` (`cat` through bat ON)
 
-To change a default, add a line to `~/.zshrc` above the Sparkdock block, such as `SPARKDOCK_ENABLE_BAT=0`: the block keeps a value that is already set.
+To change a default, add a line to `~/.zshrc` above the Sparkdock block, such as `SPARKDOCK_ENABLE_FZF=0`: the block keeps a value that is already set.
 
-- Blocks written by an older `sjust shell-enable` set `STARSHIP`, `FZF` and `ATUIN` unconditionally: change those three inside the block.
+- Blocks written by an older `sjust shell-enable` set these toggles unconditionally: change them inside the block.
 - A toggle is read when the shell starts. After changing one, run `exec zsh` or open a new terminal.
 - Set toggles without `export`. An exported value passes to child shells, so `exec zsh` keeps it after you delete the line.
+
+**List and turn off aliases:**
+
+Run `sparkdock-aliases` to list the aliases and functions Sparkdock defines. To turn some off, write their names in `~/.config/spark/disabled-aliases`, one per line, and run `exec zsh`:
+
+```text
+ls
+cat
+```
 
 **Customization:**
 
