@@ -217,11 +217,26 @@ sjust shell-disable      # Remove from ~/.zshrc
 - `SPARKDOCK_ENABLE_FZF=1` (fzf fuzzy finder ON)
 - `SPARKDOCK_ENABLE_ATUIN=0` (Atuin history sync OFF)
 
-Set these variables before sourcing Sparkdock if you prefer different defaults.
+To change a default, add a line to `~/.zshrc` above the Sparkdock block, such as `SPARKDOCK_ENABLE_FZF=0`: the block keeps a value that is already set.
+
+- Blocks written by an older `sjust shell-enable` set these toggles unconditionally: change them inside the block.
+- A toggle is read when the shell starts. After changing one, run `exec zsh` or open a new terminal.
+- Set toggles without `export`. An exported value passes to child shells, so `exec zsh` keeps it after you delete the line.
+
+**List and turn off aliases:**
+
+Run `sparkdock-aliases` to list the aliases and functions Sparkdock defines. To turn some off, write their names in `~/.config/spark/shell/disabled-aliases`, one per line, and run `exec zsh`:
+
+```text
+ls
+cat
+```
 
 **Customization:**
 
-Create `~/.config/spark/shell.zsh` for personal customizations — Sparkdock sources it after its own defaults so it’s the safe place for aliases, exports, and tweaks.
+Create `~/.config/spark/shell/custom.zsh` for personal customizations — Sparkdock sources it after its own defaults so it’s the safe place for aliases, exports, and tweaks.
+
+The previous locations, `~/.config/spark/shell.zsh` and `~/.config/spark/shell.d/*.zsh`, still load, each before its replacement.
 
 ### HTTP Proxy
 

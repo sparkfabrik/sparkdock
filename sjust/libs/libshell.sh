@@ -196,16 +196,32 @@ sparkdock_write_shell_config() {
     # Compute defaults first
     sparkdock_compute_defaults "${zshrc_file}"
 
+    # The ${SPARKDOCK_ENABLE_*:-default} expansions are written literally, so
+    # .zshrc keeps any value set before the block runs. They are not exported, so
+    # a child shell does not inherit a value that .zshrc no longer sets.
+    # shellcheck disable=SC2016
     {
         echo ""
         echo "# Sparkdock shell enhancements"
         echo "if [ -f \"${SPARKDOCK_ROOT}/config/shell/sparkdock.zshrc\" ]; then"
-        printf '    export SPARKDOCK_ENABLE_STARSHIP=%s\n' "${DEFAULT_STARSHIP}"
-        printf '    export SPARKDOCK_ENABLE_FZF=%s\n' "${DEFAULT_FZF}"
-        printf '    export SPARKDOCK_ENABLE_ATUIN=%s\n' "${DEFAULT_ATUIN}"
+        printf '    SPARKDOCK_ENABLE_STARSHIP="${SPARKDOCK_ENABLE_STARSHIP:-%s}"\n' "${DEFAULT_STARSHIP}"
+        printf '    SPARKDOCK_ENABLE_FZF="${SPARKDOCK_ENABLE_FZF:-%s}"\n' "${DEFAULT_FZF}"
+        printf '    SPARKDOCK_ENABLE_ATUIN="${SPARKDOCK_ENABLE_ATUIN:-%s}"\n' "${DEFAULT_ATUIN}"
         echo "    source \"${SPARKDOCK_ROOT}/config/shell/sparkdock.zshrc\""
         echo "fi"
     } >> "${zshrc_file}"
+}
+
+# Create the user shell folder and explain how to list, turn off and add aliases.
+sparkdock_print_alias_help() {
+    mkdir -p "${HOME}/.config/spark/shell"
+    echo "💡 Aliases:"
+    echo "   See them all:   sparkdock-aliases"
+    echo "   Turn some off:  add their names to ~/.config/spark/shell/disabled-aliases, one per line:"
+    echo "                     ls"
+    echo "                     cat"
+    echo "   Add your own:   ~/.config/spark/shell/custom.zsh"
+    echo "   Then run:       exec zsh"
 }
 
 # Warns when the terminal uses the agent the oh-my-zsh ssh-agent plugin started
@@ -255,12 +271,13 @@ sparkdock_print_shell_overview() {
     echo "Included capabilities:"
     echo ""
     echo "  • Modern aliases: ls→eza, cat→bat, cd→zoxide, img2terminal (chafa)"
+    echo "    (list them with sparkdock-aliases, turn any off in ~/.config/spark/shell/disabled-aliases)"
     echo "  • Toolchain on PATH: fd, ripgrep, oh-my-zsh"
     echo "  • Optional modules (managed via SPARKDOCK_ENABLE_*):"
     echo "    - starship prompt — https://starship.rs"
     echo "    - fzf fuzzy finder — https://github.com/junegunn/fzf"
     echo "    - atuin history sync — https://atuin.sh"
-    echo "    (defaults: starship=ON, fzf=ON, atuin=OFF — override by exporting SPARKDOCK_ENABLE_* before sourcing)"
+    echo "    (defaults: starship=ON, fzf=ON, atuin=OFF — override by setting SPARKDOCK_ENABLE_* before sourcing)"
     echo "  • Profiles Sparkdock keeps in sync (only if not already present):"
     echo "    - ~/.config/ghostty/config"
     echo "    - ~/.config/eza/theme.yml"
@@ -310,16 +327,16 @@ sparkdock_print_shell_overview() {
     echo "   • Alias catalog:  ${SPARKDOCK_ROOT}/config/shell/aliases.zsh"
     echo ""
     echo "✏️ Personal overrides (auto-sourced after Sparkdock):"
-    echo "   ~/.config/spark/shell.zsh      — personal aliases and exports (single file)"
-    echo "   ~/.config/spark/shell.d/*.zsh  — drop-in snippets for MDM/tool-managed config"
-    echo "                                    (each owner manages its own file; sourced after shell.zsh)"
+    echo "   ~/.config/spark/shell/custom.zsh      — personal aliases and exports (single file)"
+    echo "   ~/.config/spark/shell/custom.d/*.zsh  — drop-in snippets for MDM/tool-managed config"
+    echo "                                           (each owner manages its own file; sourced after custom.zsh)"
     echo ""
     echo "Block to be appended to ${zshrc_file}:"
     echo ""
     echo "+ if [ -f \"${SPARKDOCK_ROOT}/config/shell/sparkdock.zshrc\" ]; then"
-    echo "+     export SPARKDOCK_ENABLE_STARSHIP=${DEFAULT_STARSHIP}"
-    echo "+     export SPARKDOCK_ENABLE_FZF=${DEFAULT_FZF}"
-    echo "+     export SPARKDOCK_ENABLE_ATUIN=${DEFAULT_ATUIN}"
+    echo "+     SPARKDOCK_ENABLE_STARSHIP=\"\${SPARKDOCK_ENABLE_STARSHIP:-${DEFAULT_STARSHIP}}\""
+    echo "+     SPARKDOCK_ENABLE_FZF=\"\${SPARKDOCK_ENABLE_FZF:-${DEFAULT_FZF}}\""
+    echo "+     SPARKDOCK_ENABLE_ATUIN=\"\${SPARKDOCK_ENABLE_ATUIN:-${DEFAULT_ATUIN}}\""
     echo "+     source \"${SPARKDOCK_ROOT}/config/shell/sparkdock.zshrc\""
     echo "+     # Set SPARKDOCK_ENABLE_* above this block to change defaults"
     echo "+ fi"

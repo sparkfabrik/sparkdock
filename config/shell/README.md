@@ -37,18 +37,22 @@ The default configuration (`sjust shell-enable`) enables starship and fzf by def
 
 ```bash
 # Starship prompt (modern, fast, cross-shell prompt) - ENABLED BY DEFAULT
-export SPARKDOCK_ENABLE_STARSHIP=1  # Set to 0 to disable
+SPARKDOCK_ENABLE_STARSHIP=1  # Set to 0 to disable
 
 # fzf fuzzy finder (file search, history, etc.) - ENABLED BY DEFAULT
-export SPARKDOCK_ENABLE_FZF=1        # Set to 0 to disable
+SPARKDOCK_ENABLE_FZF=1        # Set to 0 to disable
 
 # Atuin history sync (encrypted cloud sync, advanced search) - DISABLED BY DEFAULT
-export SPARKDOCK_ENABLE_ATUIN=1      # Set to 1 to enable
+SPARKDOCK_ENABLE_ATUIN=1      # Set to 1 to enable
 
 source /opt/sparkdock/config/shell/sparkdock.zshrc
 ```
 
-> `sjust shell-enable` adds the exports above with their default values. Set each `SPARKDOCK_ENABLE_*` before the `source` line (or in `~/.config/spark/shell.zsh`) if you want different behavior.
+> `sjust shell-enable` adds the settings above with their default values. Each one keeps a value that is already set, so change a toggle with a line in `~/.zshrc` above the Sparkdock block, such as `SPARKDOCK_ENABLE_FZF=0`. `~/.config/spark/shell/custom.zsh` loads too late for these toggles.
+>
+> - Blocks written by an older `sjust shell-enable` set these toggles unconditionally: change them inside the block.
+> - A toggle is read when the shell starts. After changing one, run `exec zsh` or open a new terminal.
+> - Set toggles without `export`. An exported value passes to child shells, so `exec zsh` keeps it after you delete the line.
 
 **Default States Explained:**
 
@@ -82,7 +86,7 @@ source /opt/sparkdock/config/shell/sparkdock.zshrc
 
 **SSH agent:** the `ssh-agent` plugin reuses the session agent (launchd on macOS, a desktop keyring on Linux) that GUI apps such as Docker Desktop use, so they see the keys added in the terminal. In SSH sessions it keeps an agent forwarded with `ssh -A` (`agent-forwarding`) and otherwise starts its own, as it does when `lifetime` is set. This needs oh-my-zsh from 2026-09-10 or later (`sjust shell-omz-setup` updates it).
 
-- **Plugin options** go in `~/.zshrc` before the Sparkdock block, because `~/.config/spark/shell.zsh` loads after oh-my-zsh. For example, `zstyle :omz:plugins:ssh-agent lifetime 4h` makes keys expire, and `honor-existing no` keeps a separate agent. With both `lifetime` and `honor-existing yes`, keys do not expire: the plugin applies `lifetime` only to an agent it starts itself.
+- **Plugin options** go in `~/.zshrc` before the Sparkdock block, because `~/.config/spark/shell/custom.zsh` loads after oh-my-zsh. For example, `zstyle :omz:plugins:ssh-agent lifetime 4h` makes keys expire, and `honor-existing no` keeps a separate agent. With both `lifetime` and `honor-existing yes`, keys do not expire: the plugin applies `lifetime` only to an agent it starts itself.
 - **Keychain on macOS.** `sjust shell-ssh-keychain-enable` adds `AddKeysToAgent yes` and `UseKeychain yes` at the end of `~/.ssh/config`, so the first `ssh` or `git` command after login loads the key into the session agent with the passphrase saved in the Keychain. Settings earlier in the file still win, and `sjust shell-ssh-keychain-disable` removes them. `sparkdock` asks about it once, and `sjust shell-info` shows whether it is on. Avoid `ssh-add-args --apple-load-keychain` for the plugin: it loads only keys whose passphrase is in the Keychain and skips the others.
 - **Key audit.** `sjust sec-ssh-keys-audit` lists the keys in `~/.ssh`, the `IdentityFile` entries of `~/.ssh/config` and the agent, once per fingerprint, with their algorithm, length and passphrase state. DSA keys and RSA keys below 2048 bits are critical; RSA keys below 3072 bits, private keys without a passphrase, keys it cannot read and `.pub` files that do not match their private key are warnings. For RSA keys it suggests ECDSA P-384 (`ssh-keygen -t ecdsa -b 384`); Ed25519 and ECDSA keys are fine as they are. It never asks for a passphrase. It never fails: it always exits 0, and a missing `ssh-keygen` or an agent that does not answer is printed as a warning. `--json` prints the report as JSON.
 - **Your own oh-my-zsh.** If your `~/.zshrc` sets `ZSH` and loads oh-my-zsh itself, Sparkdock leaves the plugin alone: add `zstyle :omz:plugins:ssh-agent honor-existing yes` before `source $ZSH/oh-my-zsh.sh`. `sjust shell-info` warns when the terminal and the apps use different agents.
@@ -102,42 +106,55 @@ source /opt/sparkdock/config/shell/sparkdock.zshrc
 
 ## Customization
 
-Create `~/.config/spark/shell.zsh` for personal customizations (Sparkdock sources this file after its own defaults, so it’s safe to override aliases and exports here):
+Create `~/.config/spark/shell/custom.zsh` for personal customizations (Sparkdock sources this file after its own defaults, so it’s safe to override aliases and exports here):
+
+The `SPARKDOCK_ENABLE_*` toggles do not work in this file, because it loads after the features they control. Set them in `~/.zshrc` instead, as shown in [Controlling Optional Features](#controlling-optional-features).
 
 ```bash
-# Control optional features (set before sourcing sparkdock in .zshrc)
-export SPARKDOCK_ENABLE_STARSHIP=1  # Enabled by default
-export SPARKDOCK_ENABLE_FZF=1       # Enabled by default
-export SPARKDOCK_ENABLE_ATUIN=1     # Disabled by default - set to 1 to enable
-
 # Custom aliases
 alias myproject='cd ~/projects/myproject'
 
 # Custom functions
 function mkcd() { mkdir -p "$1" && cd "$1"; }
-
-# Override defaults if needed
-unalias ls  # Use traditional ls
 ```
 
 Sparkdock sources this file after its own defaults, so keep personal aliases, exports, and overrides here.
 
-### Drop-in snippets — `~/.config/spark/shell.d/*.zsh`
+The previous locations, `~/.config/spark/shell.zsh` and `~/.config/spark/shell.d/*.zsh`, still load, each before its replacement.
 
-After sourcing `~/.config/spark/shell.zsh`, Sparkdock also sources every `*.zsh` file in `~/.config/spark/shell.d/` (lexicographic order). Use this directory for snippets owned by **MDM, package installers, or other tools**, not for personal aliases — those still belong in `shell.zsh`.
+### List and turn off aliases
+
+Run `sparkdock-aliases` to list the aliases and functions Sparkdock defines:
+
+- `on`: the Sparkdock definition is in use.
+- `off`: you turned it off.
+- `yours`: you redefined or removed it after Sparkdock loaded.
+
+To turn some off, write their names in `~/.config/spark/shell/disabled-aliases`, one per line, and run `exec zsh`. Blank lines and `#` comments are ignored:
+
+```text
+ls
+cat   # keep the plain cat
+```
+
+An alias or function you had under the same name before Sparkdock loaded comes back. Each name is independent: with `ls` off, `lsa` runs the plain `ls` and `lt` still uses eza.
+
+### Drop-in snippets — `~/.config/spark/shell/custom.d/*.zsh`
+
+After sourcing `~/.config/spark/shell/custom.zsh`, Sparkdock also sources every `*.zsh` file in `~/.config/spark/shell/custom.d/` (lexicographic order). Use this directory for snippets owned by **MDM, package installers, or other tools**, not for personal aliases — those still belong in `custom.zsh`.
 
 The convention follows the standard Unix `.d/` pattern (`/etc/profile.d/`, `/etc/cron.d/`, `/usr/lib/tmpfiles.d/`): each owner manages its own file, no shared edit surface, idempotent re-runs are safe.
 
 Example — an MDM-deployed snippet that exports an env var from a secret file on disk:
 
 ```bash
-# ~/.config/spark/shell.d/00-mycorp-otel.zsh — managed by MDM
+# ~/.config/spark/shell/custom.d/00-mycorp-otel.zsh — managed by MDM
 if [ -r "$HOME/.config/mycorp/otel/token" ]; then
     export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer $(cat "$HOME/.config/mycorp/otel/token")"
 fi
 ```
 
-Files are sourced **after** `shell.zsh`, so a user override in `shell.zsh` cannot win against a drop-in. If you need a personal value to override an MDM-pushed one, write your override in a drop-in file with a higher lexicographic name (e.g. `99-overrides.zsh`).
+Files are sourced **after** `custom.zsh`, so a user override in `custom.zsh` cannot win against a drop-in. If you need a personal value to override an MDM-pushed one, write your override in a drop-in file with a higher lexicographic name (e.g. `99-overrides.zsh`).
 
 ## Usage Examples
 
@@ -165,9 +182,9 @@ See [EXAMPLES.md](EXAMPLES.md) for comprehensive usage examples.
    - **zoxide** (directory navigation)
    - **starship** (prompt - ENABLED BY DEFAULT via SPARKDOCK_ENABLE_STARSHIP=1)
    - **atuin** (history - DISABLED BY DEFAULT, requires SPARKDOCK_ENABLE_ATUIN=1)
-3. aliases.zsh (command aliases)
-4. ~/.config/spark/shell.zsh (user customizations)
-5. ~/.config/spark/shell.d/*.zsh (drop-in snippets, lexicographic order)
+3. aliases.zsh (command aliases, then `~/.config/spark/shell/disabled-aliases`)
+4. ~/.config/spark/shell/custom.zsh (user customizations)
+5. ~/.config/spark/shell/custom.d/*.zsh (drop-in snippets, lexicographic order)
 
 **Why This Order Matters:**
 

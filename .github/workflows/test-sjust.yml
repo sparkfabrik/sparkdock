@@ -71,6 +71,106 @@ jobs:
           zsh -n config/shell/aliases.zsh
           zsh -n config/shell/sparkdock.zshrc
 
+      - name: Test the alias list and opt-out file
+        run: |
+          # Stub the tools so their alias blocks run without the real ones.
+          home="$(mktemp -d)"
+          mkdir -p "${home}/bin" "${home}/.config/spark/shell"
+          for tool in eza bat git; do
+            printf '#!/bin/sh\n' > "${home}/bin/${tool}"
+            chmod +x "${home}/bin/${tool}"
+          done
+          cat > "${home}/test.zsh" <<'EOF'
+          alias ls='ls --mine'
+          source config/shell/aliases.zsh
+          state() { sparkdock-aliases 2>/dev/null | awk -v n="$1" '$2 == n { print $1 }'; }
+          fail() { print -u2 -r -- "$1"; exit 1; }
+          [[ "$(state ls) $(state cat) $(state gs)" == "on on on" ]] || fail "Everything should be on by default"
+          print -l '# comment' 'ls' '  cat  # why' '' '..' 'unknown' > "${HOME}/.config/spark/shell/disabled-aliases"
+          source config/shell/aliases.zsh
+          [[ "$(state ls) $(state cat) $(state ..) $(state gs)" == "off off off on" ]] || fail "Only the listed names should be off"
+          (( ! ${+functions[ls]} && ! ${+aliases[cat]} && ! ${+aliases[..]} )) || fail "Names turned off are still defined"
+          [[ "${aliases[ls]}" == "ls --mine" ]] || fail "The earlier ls alias should come back"
+          alias gs=custom
+          [[ "$(state gs)" == "yours" ]] || fail "A later user alias should show as yours"
+          EOF
+          run() { HOME="${home}" PATH="${home}/bin:${PATH}" zsh -f -c "$1 source '${home}/test.zsh'"; }
+          run ""
+          rm "${home}/.config/spark/shell/disabled-aliases"
+          run "setopt ksh_arrays nounset err_exit;"
+          rm -rf "${home}"
+
+      - name: Test the user customization files
+        run: |
+          home="$(mktemp -d)"
+          spark="${home}/.config/spark"
+          mkdir -p "${spark}/shell.d" "${spark}/shell/custom.d" "${home}/shell"
+          # Run the real entry point without its sibling files.
+          cp config/shell/sparkdock.zshrc "${home}/shell/"
+          order() { HOME="${home}" SPARKDOCK_ENABLE_COMPLETIONS=0 zsh -f -c "autoload -Uz compinit && compinit -u -D; typeset order=''; source '${home}/shell/sparkdock.zshrc'; print -r -- \"\${order}\""; }
+          none="$(order)"
+          echo 'order+="1"' > "${spark}/shell.zsh"
+          echo 'order+="3"' > "${spark}/shell.d/10-tool.zsh"
+          old="$(order)"
+          echo 'order+="2"' > "${spark}/shell/custom.zsh"
+          echo 'order+="4"' > "${spark}/shell/custom.d/05-tool.zsh"
+          both="$(order)"
+          ln -sf shell/custom.zsh "${spark}/shell.zsh"
+          linked="$(order)"
+          rm -rf "${home}"
+          [[ "${none}" == "" ]] || { echo "Nothing should load without files, got: ${none}"; exit 1; }
+          [[ "${old}" == "13" ]] || { echo "The previous locations should load, got: ${old}"; exit 1; }
+          [[ "${both}" == "1234" ]] || { echo "Each new location should load after the previous one, got: ${both}"; exit 1; }
+          [[ "${linked}" == "234" ]] || { echo "A symlinked file should load once, got: ${linked}"; exit 1; }
+
+      - name: Test the shell-enable block
+        run: |
+          # A stub sparkdock.zshrc prints the toggles it receives.
+          home="$(mktemp -d)"
+          mkdir -p "${home}/root/config/shell"
+          echo 'echo "${SPARKDOCK_ENABLE_STARSHIP}${SPARKDOCK_ENABLE_FZF}${SPARKDOCK_ENABLE_ATUIN}"' \
+            > "${home}/root/config/shell/sparkdock.zshrc"
+          touch "${home}/block"
+          SPARKDOCK_ROOT="${home}/root" bash -c 'source sjust/libs/libshell.sh; sparkdock_write_shell_config "$1"' _ "${home}/block"
+          default="$(zsh -f "${home}/block")"
+          override="$(zsh -f -c "SPARKDOCK_ENABLE_FZF=0; source '${home}/block'")"
+          # A child shell must not inherit a toggle that .zshrc no longer sets.
+          child="$(zsh -f -c "SPARKDOCK_ENABLE_FZF=0; source '${home}/block' >/dev/null; zsh -f '${home}/block'")"
+          rm -rf "${home}"
+          [[ "${default}" == "110" ]] || { echo "Unexpected defaults: ${default}"; exit 1; }
+          [[ "${override}" == "100" ]] || { echo "Values set above the block should win, got: ${override}"; exit 1; }
+          [[ "${child}" == "110" ]] || { echo "A child shell should get the defaults, got: ${child}"; exit 1; }
+
+      - name: Test shell-disable and the shell-enable messages
+        run: |
+          home="$(mktemp -d)"
+          shell_recipe() { HOME="${home}" just --justfile sjust/recipes/shared/06-shell.just "$1" </dev/null 2>&1; }
+          fail() { echo "$1"; exit 1; }
+
+          # A hand-written block is reported and left alone.
+          printf '%s\n' 'if [[ -f /opt/sparkdock/config/shell/sparkdock.zshrc ]]; then' \
+            '  source /opt/sparkdock/config/shell/sparkdock.zshrc' 'fi' > "${home}/.zshrc"
+          cp "${home}/.zshrc" "${home}/original"
+          output="$(shell_recipe shell-enable)"
+          grep -q 'already enabled' <<< "${output}" || fail "shell-enable missed the block: ${output}"
+          grep -q 'one per line' <<< "${output}" || fail "shell-enable should explain the aliases: ${output}"
+          output="$(shell_recipe shell-disable)"
+          grep -q 'a block you wrote yourself' <<< "${output}" || fail "Unexpected shell-disable output: ${output}"
+          cmp "${home}/.zshrc" "${home}/original" || fail "shell-disable changed a hand-written block"
+
+          # A generated block is removed, whatever path it uses.
+          printf '%s\n' 'before=1' '# Sparkdock shell enhancements' \
+            'if [ -f "/opt/sparkdock/config/shell/sparkdock.zshrc" ]; then' \
+            '    source "/opt/sparkdock/config/shell/sparkdock.zshrc"' 'fi' 'after=1' > "${home}/.zshrc"
+          shell_recipe shell-disable
+          [[ "$(cat "${home}/.zshrc")" == $'before=1\nafter=1' ]] || fail "The generated block was not removed cleanly"
+
+          # A commented-out line does not count as enabled.
+          echo '# source /opt/sparkdock/config/shell/sparkdock.zshrc' > "${home}/.zshrc"
+          output="$(shell_recipe shell-disable)"
+          grep -q 'are not enabled' <<< "${output}" || fail "Unexpected shell-disable output: ${output}"
+          rm -rf "${home}"
+
       - name: Test skill category scripts
         run: |
           bash -n \
