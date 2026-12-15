@@ -81,15 +81,27 @@ jobs:
           check='source config/shell/aliases.zsh; (( ${+aliases[cat]} )) && echo cat=bat || echo cat=plain; (( ${+functions[ls]} )) && echo ls=eza || echo ls=plain'
           on="$(PATH="${stub_dir}:${PATH}" zsh -f -c "${check}")"
           off="$(PATH="${stub_dir}:${PATH}" SPARKDOCK_ENABLE_EZA=0 SPARKDOCK_ENABLE_BAT=0 zsh -f -c "${check}")"
-          # Turning the toggles off and sourcing again in the same shell drops the replacements.
-          reload="$(PATH="${stub_dir}:${PATH}" zsh -f -c "source config/shell/aliases.zsh >/dev/null; SPARKDOCK_ENABLE_EZA=0 SPARKDOCK_ENABLE_BAT=0; ${check}")"
-          # Same reload with user options that change how arrays and unset names behave.
-          strict="$(PATH="${stub_dir}:${PATH}" zsh -f -c "setopt ksh_arrays nounset err_exit; source config/shell/aliases.zsh >/dev/null; SPARKDOCK_ENABLE_EZA=0 SPARKDOCK_ENABLE_BAT=0; ${check}")"
           rm -rf "${stub_dir}"
           [[ "${on}" == $'cat=bat\nls=eza' ]] || { echo "Default should enable both, got: ${on}"; exit 1; }
           [[ "${off}" == $'cat=plain\nls=plain' ]] || { echo "Toggles at 0 should disable both, got: ${off}"; exit 1; }
-          [[ "${reload}" == $'cat=plain\nls=plain' ]] || { echo "A reload with the toggles at 0 should drop both, got: ${reload}"; exit 1; }
-          [[ "${strict}" == $'cat=plain\nls=plain' ]] || { echo "A reload under ksh_arrays, nounset and err_exit should drop both, got: ${strict}"; exit 1; }
+
+      - name: Test the shell-enable block
+        run: |
+          # A stub sparkdock.zshrc prints the toggles it receives.
+          home="$(mktemp -d)"
+          mkdir -p "${home}/root/config/shell"
+          echo 'echo "${SPARKDOCK_ENABLE_STARSHIP}${SPARKDOCK_ENABLE_FZF}${SPARKDOCK_ENABLE_ATUIN}${SPARKDOCK_ENABLE_EZA}${SPARKDOCK_ENABLE_BAT}"' \
+            > "${home}/root/config/shell/sparkdock.zshrc"
+          touch "${home}/block"
+          SPARKDOCK_ROOT="${home}/root" bash -c 'source sjust/libs/libshell.sh; sparkdock_write_shell_config "$1"' _ "${home}/block"
+          default="$(zsh -f "${home}/block")"
+          override="$(zsh -f -c "SPARKDOCK_ENABLE_FZF=0; SPARKDOCK_ENABLE_BAT=0; source '${home}/block'")"
+          # A child shell must not inherit a toggle that .zshrc no longer sets.
+          child="$(zsh -f -c "SPARKDOCK_ENABLE_BAT=0; source '${home}/block' >/dev/null; zsh -f '${home}/block'")"
+          rm -rf "${home}"
+          [[ "${default}" == "11011" ]] || { echo "Unexpected defaults: ${default}"; exit 1; }
+          [[ "${override}" == "10010" ]] || { echo "Values set above the block should win, got: ${override}"; exit 1; }
+          [[ "${child}" == "11011" ]] || { echo "A child shell should get the defaults, got: ${child}"; exit 1; }
 
       - name: Test skill category scripts
         run: |

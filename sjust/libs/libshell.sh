@@ -199,17 +199,18 @@ sparkdock_write_shell_config() {
     sparkdock_compute_defaults "${zshrc_file}"
 
     # The ${SPARKDOCK_ENABLE_*:-default} expansions are written literally, so
-    # .zshrc keeps any value set before the block runs.
+    # .zshrc keeps any value set before the block runs. They are not exported, so
+    # a child shell does not inherit a value that .zshrc no longer sets.
     # shellcheck disable=SC2016
     {
         echo ""
         echo "# Sparkdock shell enhancements"
         echo "if [ -f \"${SPARKDOCK_ROOT}/config/shell/sparkdock.zshrc\" ]; then"
-        printf '    export SPARKDOCK_ENABLE_STARSHIP="${SPARKDOCK_ENABLE_STARSHIP:-%s}"\n' "${DEFAULT_STARSHIP}"
-        printf '    export SPARKDOCK_ENABLE_FZF="${SPARKDOCK_ENABLE_FZF:-%s}"\n' "${DEFAULT_FZF}"
-        printf '    export SPARKDOCK_ENABLE_ATUIN="${SPARKDOCK_ENABLE_ATUIN:-%s}"\n' "${DEFAULT_ATUIN}"
-        printf '    export SPARKDOCK_ENABLE_EZA="${SPARKDOCK_ENABLE_EZA:-%s}"\n' "${DEFAULT_EZA}"
-        printf '    export SPARKDOCK_ENABLE_BAT="${SPARKDOCK_ENABLE_BAT:-%s}"\n' "${DEFAULT_BAT}"
+        printf '    SPARKDOCK_ENABLE_STARSHIP="${SPARKDOCK_ENABLE_STARSHIP:-%s}"\n' "${DEFAULT_STARSHIP}"
+        printf '    SPARKDOCK_ENABLE_FZF="${SPARKDOCK_ENABLE_FZF:-%s}"\n' "${DEFAULT_FZF}"
+        printf '    SPARKDOCK_ENABLE_ATUIN="${SPARKDOCK_ENABLE_ATUIN:-%s}"\n' "${DEFAULT_ATUIN}"
+        printf '    SPARKDOCK_ENABLE_EZA="${SPARKDOCK_ENABLE_EZA:-%s}"\n' "${DEFAULT_EZA}"
+        printf '    SPARKDOCK_ENABLE_BAT="${SPARKDOCK_ENABLE_BAT:-%s}"\n' "${DEFAULT_BAT}"
         echo "    source \"${SPARKDOCK_ROOT}/config/shell/sparkdock.zshrc\""
         echo "fi"
     } >> "${zshrc_file}"
@@ -268,7 +269,7 @@ sparkdock_print_shell_overview() {
     echo "    - starship prompt — https://starship.rs"
     echo "    - fzf fuzzy finder — https://github.com/junegunn/fzf"
     echo "    - atuin history sync — https://atuin.sh"
-    echo "    (defaults: starship=ON, fzf=ON, atuin=OFF — override by exporting SPARKDOCK_ENABLE_* before sourcing)"
+    echo "    (defaults: starship=ON, fzf=ON, atuin=OFF — override by setting SPARKDOCK_ENABLE_* before sourcing)"
     echo "  • Profiles Sparkdock keeps in sync (only if not already present):"
     echo "    - ~/.config/ghostty/config"
     echo "    - ~/.config/eza/theme.yml"
@@ -325,11 +326,11 @@ sparkdock_print_shell_overview() {
     echo "Block to be appended to ${zshrc_file}:"
     echo ""
     echo "+ if [ -f \"${SPARKDOCK_ROOT}/config/shell/sparkdock.zshrc\" ]; then"
-    echo "+     export SPARKDOCK_ENABLE_STARSHIP=\"\${SPARKDOCK_ENABLE_STARSHIP:-${DEFAULT_STARSHIP}}\""
-    echo "+     export SPARKDOCK_ENABLE_FZF=\"\${SPARKDOCK_ENABLE_FZF:-${DEFAULT_FZF}}\""
-    echo "+     export SPARKDOCK_ENABLE_ATUIN=\"\${SPARKDOCK_ENABLE_ATUIN:-${DEFAULT_ATUIN}}\""
-    echo "+     export SPARKDOCK_ENABLE_EZA=\"\${SPARKDOCK_ENABLE_EZA:-${DEFAULT_EZA}}\""
-    echo "+     export SPARKDOCK_ENABLE_BAT=\"\${SPARKDOCK_ENABLE_BAT:-${DEFAULT_BAT}}\""
+    echo "+     SPARKDOCK_ENABLE_STARSHIP=\"\${SPARKDOCK_ENABLE_STARSHIP:-${DEFAULT_STARSHIP}}\""
+    echo "+     SPARKDOCK_ENABLE_FZF=\"\${SPARKDOCK_ENABLE_FZF:-${DEFAULT_FZF}}\""
+    echo "+     SPARKDOCK_ENABLE_ATUIN=\"\${SPARKDOCK_ENABLE_ATUIN:-${DEFAULT_ATUIN}}\""
+    echo "+     SPARKDOCK_ENABLE_EZA=\"\${SPARKDOCK_ENABLE_EZA:-${DEFAULT_EZA}}\""
+    echo "+     SPARKDOCK_ENABLE_BAT=\"\${SPARKDOCK_ENABLE_BAT:-${DEFAULT_BAT}}\""
     echo "+     source \"${SPARKDOCK_ROOT}/config/shell/sparkdock.zshrc\""
     echo "+     # Set SPARKDOCK_ENABLE_* above this block to change defaults"
     echo "+ fi"

@@ -37,27 +37,28 @@ The default configuration (`sjust shell-enable`) enables starship and fzf by def
 
 ```bash
 # Starship prompt (modern, fast, cross-shell prompt) - ENABLED BY DEFAULT
-export SPARKDOCK_ENABLE_STARSHIP=1  # Set to 0 to disable
+SPARKDOCK_ENABLE_STARSHIP=1  # Set to 0 to disable
 
 # fzf fuzzy finder (file search, history, etc.) - ENABLED BY DEFAULT
-export SPARKDOCK_ENABLE_FZF=1        # Set to 0 to disable
+SPARKDOCK_ENABLE_FZF=1        # Set to 0 to disable
 
 # Atuin history sync (encrypted cloud sync, advanced search) - DISABLED BY DEFAULT
-export SPARKDOCK_ENABLE_ATUIN=1      # Set to 1 to enable
+SPARKDOCK_ENABLE_ATUIN=1      # Set to 1 to enable
 
 # ls, lsa, lt, lta through eza - ENABLED BY DEFAULT
-export SPARKDOCK_ENABLE_EZA=1        # Set to 0 to keep the plain ls
+SPARKDOCK_ENABLE_EZA=1        # Set to 0 to keep the plain ls
 
 # cat through bat (ccat keeps the plain cat) - ENABLED BY DEFAULT
-export SPARKDOCK_ENABLE_BAT=1        # Set to 0 to keep the plain cat
+SPARKDOCK_ENABLE_BAT=1        # Set to 0 to keep the plain cat
 
 source /opt/sparkdock/config/shell/sparkdock.zshrc
 ```
 
-> `sjust shell-enable` adds the exports above with their default values. Each one keeps a value that is already set, so change a toggle with an `export` line in `~/.zshrc` above the Sparkdock block, such as `export SPARKDOCK_ENABLE_BAT=0`. `~/.config/spark/shell.zsh` loads too late for these toggles.
+> `sjust shell-enable` adds the settings above with their default values. Each one keeps a value that is already set, so change a toggle with a line in `~/.zshrc` above the Sparkdock block, such as `SPARKDOCK_ENABLE_BAT=0`. `~/.config/spark/shell.zsh` loads too late for these toggles.
 >
 > - Blocks written by an older `sjust shell-enable` set `STARSHIP`, `FZF` and `ATUIN` unconditionally: change those three inside the block.
-> - A toggle is read when the shell starts. After changing one, run `exec zsh` or open a new terminal. A shell that was open before you updated Sparkdock keeps its eza and bat aliases until then.
+> - A toggle is read when the shell starts. After changing one, run `exec zsh` or open a new terminal.
+> - Set toggles without `export`. An exported value passes to child shells, so `exec zsh` keeps it after you delete the line.
 
 **Default States Explained:**
 

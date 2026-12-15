@@ -127,26 +127,6 @@ if [[ "${SPARKDOCK_ENABLE_EZA:-1}" == "1" ]] && command_exists eza; then
   alias lsa='ls -a'
   alias lt='eza --tree --level=2 --long --icons --git'
   alias lta='lt -a'
-  # Record what this block defined, so a re-source with the toggle off
-  # removes only these definitions and never ones the user made later.
-  typeset -g _sparkdock_eza_ls=${functions[ls]}
-  typeset -gA _sparkdock_eza_aliases=(lsa "${aliases[lsa]}" lt "${aliases[lt]}" lta "${aliases[lta]}")
-elif (( ${+_sparkdock_eza_ls} )); then
-  # Turned off in a running shell: drop the recorded definitions still in place.
-  # emulate -L keeps user options such as ksh_arrays or nounset out of this.
-  () {
-    emulate -L zsh
-    local name value
-    if [[ ${functions[ls]-} == "${_sparkdock_eza_ls}" ]]; then
-      unfunction ls
-    fi
-    for name value in "${(@kv)_sparkdock_eza_aliases}"; do
-      if [[ ${aliases[${name}]-} == "${value}" ]]; then
-        unalias "${name}"
-      fi
-    done
-    unset _sparkdock_eza_ls _sparkdock_eza_aliases
-  }
 fi
 
 # bat - modern replacement for cat with syntax highlighting
@@ -154,20 +134,6 @@ fi
 if [[ "${SPARKDOCK_ENABLE_BAT:-1}" == "1" ]] && command_exists bat; then
   alias cat='bat --style=auto'
   alias ccat='/bin/cat'  # Keep original cat available
-  # Record what this block defined (see the eza block above).
-  typeset -gA _sparkdock_bat_aliases=(cat "${aliases[cat]}" ccat "${aliases[ccat]}")
-elif (( ${+_sparkdock_bat_aliases} )); then
-  # Turned off in a running shell: drop the recorded aliases still in place.
-  () {
-    emulate -L zsh
-    local name value
-    for name value in "${(@kv)_sparkdock_bat_aliases}"; do
-      if [[ ${aliases[${name}]-} == "${value}" ]]; then
-        unalias "${name}"
-      fi
-    done
-    unset _sparkdock_bat_aliases
-  }
 fi
 
 # Docker shortcuts
