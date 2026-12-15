@@ -54,7 +54,7 @@ export SPARKDOCK_ENABLE_BAT=1        # Set to 0 to keep the plain cat
 source /opt/sparkdock/config/shell/sparkdock.zshrc
 ```
 
-> `sjust shell-enable` adds the exports above with their default values. Set each `SPARKDOCK_ENABLE_*` before the `source` line (or in `~/.config/spark/shell.zsh`) if you want different behavior.
+> `sjust shell-enable` adds the exports above with their default values, and keeps any value already set when the block runs. Set each `SPARKDOCK_ENABLE_*` in `~/.zshrc` above the Sparkdock block, or edit the value in the block, if you want different behavior. `~/.config/spark/shell.zsh` loads too late for these toggles.
 
 **Default States Explained:**
 
@@ -110,14 +110,9 @@ source /opt/sparkdock/config/shell/sparkdock.zshrc
 
 Create `~/.config/spark/shell.zsh` for personal customizations (Sparkdock sources this file after its own defaults, so it’s safe to override aliases and exports here):
 
-```bash
-# Control optional features (set before sourcing sparkdock in .zshrc)
-export SPARKDOCK_ENABLE_STARSHIP=1  # Enabled by default
-export SPARKDOCK_ENABLE_FZF=1       # Enabled by default
-export SPARKDOCK_ENABLE_ATUIN=1     # Disabled by default - set to 1 to enable
-export SPARKDOCK_ENABLE_EZA=1       # Enabled by default
-export SPARKDOCK_ENABLE_BAT=1       # Enabled by default
+The `SPARKDOCK_ENABLE_*` toggles do not work in this file, because it loads after the features they control. Set them in `~/.zshrc` instead, as shown in [Controlling Optional Features](#controlling-optional-features).
 
+```bash
 # Custom aliases
 alias myproject='cd ~/projects/myproject'
 
