@@ -141,6 +141,36 @@ jobs:
           [[ "${override}" == "100" ]] || { echo "Values set above the block should win, got: ${override}"; exit 1; }
           [[ "${child}" == "110" ]] || { echo "A child shell should get the defaults, got: ${child}"; exit 1; }
 
+      - name: Test shell-disable and the shell-enable messages
+        run: |
+          home="$(mktemp -d)"
+          shell_recipe() { HOME="${home}" just --justfile sjust/recipes/shared/06-shell.just "$1" </dev/null 2>&1; }
+          fail() { echo "$1"; exit 1; }
+
+          # A hand-written block is reported and left alone.
+          printf '%s\n' 'if [[ -f /opt/sparkdock/config/shell/sparkdock.zshrc ]]; then' \
+            '  source /opt/sparkdock/config/shell/sparkdock.zshrc' 'fi' > "${home}/.zshrc"
+          cp "${home}/.zshrc" "${home}/original"
+          output="$(shell_recipe shell-enable)"
+          grep -q 'already enabled' <<< "${output}" || fail "shell-enable missed the block: ${output}"
+          grep -q 'one per line' <<< "${output}" || fail "shell-enable should explain the aliases: ${output}"
+          output="$(shell_recipe shell-disable)"
+          grep -q 'a block you wrote yourself' <<< "${output}" || fail "Unexpected shell-disable output: ${output}"
+          cmp "${home}/.zshrc" "${home}/original" || fail "shell-disable changed a hand-written block"
+
+          # A generated block is removed, whatever path it uses.
+          printf '%s\n' 'before=1' '# Sparkdock shell enhancements' \
+            'if [ -f "/opt/sparkdock/config/shell/sparkdock.zshrc" ]; then' \
+            '    source "/opt/sparkdock/config/shell/sparkdock.zshrc"' 'fi' 'after=1' > "${home}/.zshrc"
+          shell_recipe shell-disable
+          [[ "$(cat "${home}/.zshrc")" == $'before=1\nafter=1' ]] || fail "The generated block was not removed cleanly"
+
+          # A commented-out line does not count as enabled.
+          echo '# source /opt/sparkdock/config/shell/sparkdock.zshrc' > "${home}/.zshrc"
+          output="$(shell_recipe shell-disable)"
+          grep -q 'are not enabled' <<< "${output}" || fail "Unexpected shell-disable output: ${output}"
+          rm -rf "${home}"
+
       - name: Test skill category scripts
         run: |
           bash -n \

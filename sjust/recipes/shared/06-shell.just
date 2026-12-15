@@ -41,6 +41,8 @@ shell-enable $force="false":
         echo "If you want reinstall again:"
         echo "  1) Run 'sjust shell-disable' to remove existing configuration"
         echo "  2) Run 'sjust shell-enable' to enable again"
+        echo ""
+        sparkdock_print_alias_help
         exit 0
     fi
 
@@ -80,6 +82,8 @@ shell-enable $force="false":
     just --justfile "{{justfile()}}" shell-ghostty-setup 2>/dev/null || true
 
     echo "💡 Run 'source ~/.zshrc' or restart your terminal to activate"
+    echo ""
+    sparkdock_print_alias_help
 
 # Disable Sparkdock shell enhancements from your zshrc.
 [group('shell')]
@@ -90,10 +94,22 @@ shell-disable:
     source "{{source_directory()}}/../../libs/libshell.sh"
 
     ZSHRC_FILE="${HOME}/.zshrc"
-    SPARKDOCK_CHECK_STRING="${SPARKDOCK_ROOT}/config/shell/sparkdock.zshrc"
 
-    if ! grep -qF "${SPARKDOCK_CHECK_STRING}" "${ZSHRC_FILE}"; then
+    # Same check as shell-enable, so the two commands always agree.
+    if ! SPARKDOCK_LINES="$(grep -nE '^[^#]*/config/shell/sparkdock\.zshrc' "${ZSHRC_FILE}")"; then
         echo "ℹ️  Sparkdock shell enhancements are not enabled in ${ZSHRC_FILE}"
+        exit 0
+    fi
+
+    # Only the block written by shell-enable can be removed safely.
+    if ! grep -A1 '^# Sparkdock shell enhancements$' "${ZSHRC_FILE}" | grep -q '/config/shell/sparkdock\.zshrc'; then
+        echo "ℹ️  Sparkdock shell enhancements are enabled in ${ZSHRC_FILE} by a block you wrote yourself:"
+        echo ""
+        printf '%s\n' "${SPARKDOCK_LINES}" | sed 's/^/  /'
+        echo ""
+        echo "Nothing was changed. To disable them:"
+        echo "  1) Remove that block from ${ZSHRC_FILE}"
+        echo "  2) Restart your terminal"
         exit 0
     fi
 

@@ -167,6 +167,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Personal shell settings move to `~/.config/spark/shell/custom.zsh` and drop-in snippets to `~/.config/spark/shell/custom.d/*.zsh`; `~/.config/spark/shell.zsh` and `~/.config/spark/shell.d/*.zsh` still load
+- `sjust shell-enable` (also `ajust` on Linux) ends by explaining how to list, turn off and add aliases
 - `sjust shell-enable` writes `SPARKDOCK_ENABLE_*` settings that keep a value already set above its block in `~/.zshrc` or in the environment, and no longer exports them
 - `opencode` is installed from Homebrew core, and the `anomalyco/tap` tap is removed; its zsh completions come from `opencode --completions zsh`
 - On macOS, provisioning moves `~/sparkfabrik/agents-ws` to `~/sparkfabrik/agents-ws.noindex` and leaves a symlink at the old path, so Spotlight skips agent workspaces
@@ -288,6 +289,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `sjust shell-enable` recognizes an existing Sparkdock block that uses another path, such as `/opt/sparkdock`, and no longer offers to add a second one
+- `sjust shell-disable` reports a hand-written Sparkdock block and how to remove it, instead of saying Sparkdock is not enabled, and removes a block written by `shell-enable` at any path
 - `sf-harness-agent-workspaces` accepts a root reached through a symlink and treats paths through symlinks to the root as the root
 - The Sparkdock shell keeps an SSH agent forwarded with `ssh -A` instead of starting an empty one
 - Shells started from another shell (`zsh`, `exec zsh`, tmux or Herdr panes) load Sparkdock's oh-my-zsh setup again; it no longer exports `ZSH`

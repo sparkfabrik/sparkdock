@@ -212,6 +212,18 @@ sparkdock_write_shell_config() {
     } >> "${zshrc_file}"
 }
 
+# Create the user shell folder and explain how to list, turn off and add aliases.
+sparkdock_print_alias_help() {
+    mkdir -p "${HOME}/.config/spark/shell"
+    echo "💡 Aliases:"
+    echo "   See them all:   sparkdock-aliases"
+    echo "   Turn some off:  add their names to ~/.config/spark/shell/disabled-aliases, one per line:"
+    echo "                     ls"
+    echo "                     cat"
+    echo "   Add your own:   ~/.config/spark/shell/custom.zsh"
+    echo "   Then run:       exec zsh"
+}
+
 # Warns when the terminal uses the agent the oh-my-zsh ssh-agent plugin started
 # itself, while the login session has its own agent (launchd on macOS, the
 # desktop keyring on Linux): apps such as Docker Desktop use the session agent,
