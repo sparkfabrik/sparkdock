@@ -165,6 +165,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `opencode` is installed from Homebrew core, and the `anomalyco/tap` tap is removed; its zsh completions come from `opencode --completions zsh`
 - On macOS, provisioning moves `~/sparkfabrik/agents-ws` to `~/sparkfabrik/agents-ws.noindex` and leaves a symlink at the old path, so Spotlight skips agent workspaces
 - `sf-harness-agent-workspaces` warns about workspaces left in `~/.local/spark/agent-workspaces` and shows the full `sjust` or `ajust` command to migrate them
 - The writing guard asks for the PR/MR description rewrite once per session instead of once per user message

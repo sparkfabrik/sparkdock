@@ -1,7 +1,6 @@
 taps:
   - asmvik/formulae
   - netbirdio/tap
-  - anomalyco/tap
   - owenthereal/upterm
 
 # Cloud Tools, Applications, and Fonts
@@ -105,7 +104,7 @@ homebrew_packages:
   - gitleaks
   - pre-commit
   - uv
-  - anomalyco/tap/opencode
+  - opencode
   - openspec
   - playwright-cli
   - python@3.13
@@ -134,6 +133,7 @@ removed_homebrew_packages:
   - llm
 
 removed_taps:
+  - anomalyco/tap
   - charmbracelet/tap
   - koekeishiya/formulae
   - homebrew/cask-versions
