@@ -54,7 +54,10 @@ export SPARKDOCK_ENABLE_BAT=1        # Set to 0 to keep the plain cat
 source /opt/sparkdock/config/shell/sparkdock.zshrc
 ```
 
-> `sjust shell-enable` adds the exports above with their default values, and keeps any value already set when the block runs. Set each `SPARKDOCK_ENABLE_*` in `~/.zshrc` above the Sparkdock block, or edit the value in the block, if you want different behavior. `~/.config/spark/shell.zsh` loads too late for these toggles.
+> `sjust shell-enable` adds the exports above with their default values. Each one keeps a value that is already set, so change a toggle with an `export` line in `~/.zshrc` above the Sparkdock block, such as `export SPARKDOCK_ENABLE_BAT=0`. `~/.config/spark/shell.zsh` loads too late for these toggles.
+>
+> - Blocks written by an older `sjust shell-enable` set `STARSHIP`, `FZF` and `ATUIN` unconditionally: change those three inside the block.
+> - A toggle is read when the shell starts. After changing one, run `exec zsh` or open a new terminal. A shell that was open before you updated Sparkdock keeps its eza and bat aliases until then.
 
 **Default States Explained:**
 

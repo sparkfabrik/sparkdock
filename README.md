@@ -216,8 +216,13 @@ sjust shell-disable      # Remove from ~/.zshrc
 - `SPARKDOCK_ENABLE_STARSHIP=1` (Starship prompt ON)
 - `SPARKDOCK_ENABLE_FZF=1` (fzf fuzzy finder ON)
 - `SPARKDOCK_ENABLE_ATUIN=0` (Atuin history sync OFF)
+- `SPARKDOCK_ENABLE_EZA=1` (`ls` through eza ON)
+- `SPARKDOCK_ENABLE_BAT=1` (`cat` through bat ON)
 
-Set these variables before sourcing Sparkdock if you prefer different defaults.
+To change a default, add an `export` line to `~/.zshrc` above the Sparkdock block, such as `export SPARKDOCK_ENABLE_BAT=0`: the block keeps a value that is already set.
+
+- Blocks written by an older `sjust shell-enable` set `STARSHIP`, `FZF` and `ATUIN` unconditionally: change those three inside the block.
+- A toggle is read when the shell starts. After changing one, run `exec zsh` or open a new terminal. A shell that was open before you updated Sparkdock keeps its eza and bat aliases until then.
 
 **Customization:**
 
