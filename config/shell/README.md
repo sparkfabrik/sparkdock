@@ -128,7 +128,7 @@ Run `sparkdock-aliases` to list the aliases and functions Sparkdock defines:
 - `off`: you turned it off.
 - `yours`: you redefined or removed it after Sparkdock loaded.
 
-To turn some off, write their names in `~/.config/spark/disabled-aliases`, one per line, and run `exec zsh`. Blank lines and `#` comments are ignored:
+To turn some off, write their names in `~/.config/spark/shell/disabled-aliases`, one per line, and run `exec zsh`. Blank lines and `#` comments are ignored:
 
 ```text
 ls
@@ -180,7 +180,7 @@ See [EXAMPLES.md](EXAMPLES.md) for comprehensive usage examples.
    - **zoxide** (directory navigation)
    - **starship** (prompt - ENABLED BY DEFAULT via SPARKDOCK_ENABLE_STARSHIP=1)
    - **atuin** (history - DISABLED BY DEFAULT, requires SPARKDOCK_ENABLE_ATUIN=1)
-3. aliases.zsh (command aliases, then `~/.config/spark/disabled-aliases`)
+3. aliases.zsh (command aliases, then `~/.config/spark/shell/disabled-aliases`)
 4. ~/.config/spark/shell.zsh (user customizations)
 5. ~/.config/spark/shell.d/*.zsh (drop-in snippets, lexicographic order)
 

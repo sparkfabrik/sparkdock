@@ -75,7 +75,7 @@ jobs:
         run: |
           # Stub the tools so their alias blocks run without the real ones.
           home="$(mktemp -d)"
-          mkdir -p "${home}/bin" "${home}/.config/spark"
+          mkdir -p "${home}/bin" "${home}/.config/spark/shell"
           for tool in eza bat git; do
             printf '#!/bin/sh\n' > "${home}/bin/${tool}"
             chmod +x "${home}/bin/${tool}"
@@ -86,7 +86,7 @@ jobs:
           state() { sparkdock-aliases 2>/dev/null | awk -v n="$1" '$2 == n { print $1 }'; }
           fail() { print -u2 -r -- "$1"; exit 1; }
           [[ "$(state ls) $(state cat) $(state gs)" == "on on on" ]] || fail "Everything should be on by default"
-          print -l '# comment' 'ls' '  cat  # why' '' '..' 'unknown' > "${HOME}/.config/spark/disabled-aliases"
+          print -l '# comment' 'ls' '  cat  # why' '' '..' 'unknown' > "${HOME}/.config/spark/shell/disabled-aliases"
           source config/shell/aliases.zsh
           [[ "$(state ls) $(state cat) $(state ..) $(state gs)" == "off off off on" ]] || fail "Only the listed names should be off"
           (( ! ${+functions[ls]} && ! ${+aliases[cat]} && ! ${+aliases[..]} )) || fail "Names turned off are still defined"
@@ -96,7 +96,7 @@ jobs:
           EOF
           run() { HOME="${home}" PATH="${home}/bin:${PATH}" zsh -f -c "$1 source '${home}/test.zsh'"; }
           run ""
-          rm "${home}/.config/spark/disabled-aliases"
+          rm "${home}/.config/spark/shell/disabled-aliases"
           run "setopt ksh_arrays nounset err_exit;"
           rm -rf "${home}"
 

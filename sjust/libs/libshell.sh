@@ -259,7 +259,7 @@ sparkdock_print_shell_overview() {
     echo "Included capabilities:"
     echo ""
     echo "  • Modern aliases: ls→eza, cat→bat, cd→zoxide, img2terminal (chafa)"
-    echo "    (list them with sparkdock-aliases, turn any off in ~/.config/spark/disabled-aliases)"
+    echo "    (list them with sparkdock-aliases, turn any off in ~/.config/spark/shell/disabled-aliases)"
     echo "  • Toolchain on PATH: fd, ripgrep, oh-my-zsh"
     echo "  • Optional modules (managed via SPARKDOCK_ENABLE_*):"
     echo "    - starship prompt — https://starship.rs"

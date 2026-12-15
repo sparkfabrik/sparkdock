@@ -225,7 +225,7 @@ To change a default, add a line to `~/.zshrc` above the Sparkdock block, such as
 
 **List and turn off aliases:**
 
-Run `sparkdock-aliases` to list the aliases and functions Sparkdock defines. To turn some off, write their names in `~/.config/spark/disabled-aliases`, one per line, and run `exec zsh`:
+Run `sparkdock-aliases` to list the aliases and functions Sparkdock defines. To turn some off, write their names in `~/.config/spark/shell/disabled-aliases`, one per line, and run `exec zsh`:
 
 ```text
 ls

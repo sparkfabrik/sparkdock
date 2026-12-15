@@ -9,7 +9,7 @@ command_exists() {
 
 # List the aliases and functions this file defines, with their state:
 #   on     Sparkdock's definition is in use
-#   off    turned off in ~/.config/spark/disabled-aliases
+#   off    turned off in ~/.config/spark/shell/disabled-aliases
 #   yours  you redefined or removed it after Sparkdock loaded
 sparkdock-aliases() {
   emulate -L zsh
@@ -34,7 +34,7 @@ sparkdock-aliases() {
       print -u2 -r -- "Not a Sparkdock alias on this machine: ${name}"
     fi
   done
-  print -u2 -r -- "Turn one off: add its name to ~/.config/spark/disabled-aliases, then run: exec zsh"
+  print -u2 -r -- "Turn one off: add its name to ~/.config/spark/shell/disabled-aliases, then run: exec zsh"
 }
 
 # Snapshot what is defined before this file runs. The last block of the file
@@ -400,10 +400,10 @@ if (( ! ${+functions[private_mode]} )); then
 fi
 
 # Keep this block last. It records what this file defined, then puts back the
-# previous definition, if any, of each name in ~/.config/spark/disabled-aliases.
+# previous definition, if any, of each name in ~/.config/spark/shell/disabled-aliases.
 () {
   emulate -L zsh
-  local name file="${HOME}/.config/spark/disabled-aliases"
+  local name file="${HOME}/.config/spark/shell/disabled-aliases"
   typeset -gA _sparkdock_aliases _sparkdock_replaced_aliases _sparkdock_replaced_functions
   typeset -ga _sparkdock_disabled_aliases=()
   local -A added
