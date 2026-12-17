@@ -166,6 +166,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** Remote Login on macOS accepts SSH keys only once `~/.ssh/authorized_keys` has a key, and refuses root login on every Mac (tag `ssh-hardening`); add the key of each device that still logs in with a password, or override it in `/etc/ssh/sshd_config.d/000-local.conf`
 - Personal shell settings move to `~/.config/spark/shell/custom.zsh` and drop-in snippets to `~/.config/spark/shell/custom.d/*.zsh`; `~/.config/spark/shell.zsh` and `~/.config/spark/shell.d/*.zsh` still load
 - `sjust shell-enable` (also `ajust` on Linux) ends by explaining how to list, turn off and add aliases
 - `sjust shell-enable` writes `SPARKDOCK_ENABLE_*` settings that keep a value already set above its block in `~/.zshrc` or in the environment, and no longer exports them
