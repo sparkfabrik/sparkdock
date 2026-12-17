@@ -1179,10 +1179,10 @@
           failed_when: false
           check_mode: false
 
-        - name: Warn when SSH password login is not disabled
+        - name: Warn when SSH password or root login is not disabled
           ansible.builtin.debug:
             msg: >-
-              ⚠️  SSH password login is not disabled: another file in
+              ⚠️  SSH password or root login is not disabled: another file in
               /etc/ssh/sshd_config.d overrides 050-sparkdock.conf, or the sshd
               configuration is invalid. Check it with: sudo sshd -G
           vars:
@@ -1190,6 +1190,7 @@
           when: >-
             'passwordauthentication no' not in sshd_effective_lines
             or 'kbdinteractiveauthentication no' not in sshd_effective_lines
+            or 'permitrootlogin no' not in sshd_effective_lines
 
     - name: Configure keyboard settings
       tags: keyboard

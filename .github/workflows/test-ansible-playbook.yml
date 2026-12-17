@@ -162,15 +162,17 @@ jobs:
           run_tag | tee /tmp/ssh-hardening-rerun.log
           grep -Eq 'changed=0 .*failed=0' /tmp/ssh-hardening-rerun.log
           if grep -q 'overrides 050-sparkdock.conf' /tmp/ssh-hardening-rerun.log; then
-            echo "❌ Unexpected SSH password login warning"
+            echo "❌ Unexpected SSH login warning"
             exit 1
           fi
 
-          echo 'PasswordAuthentication yes' | sudo tee /etc/ssh/sshd_config.d/000-local.conf >/dev/null
-          run_tag | tee /tmp/ssh-hardening-override.log
-          sudo rm /etc/ssh/sshd_config.d/000-local.conf
-          grep -q 'overrides 050-sparkdock.conf' /tmp/ssh-hardening-override.log
-          grep -Eq 'changed=0 .*failed=0' /tmp/ssh-hardening-override.log
+          for override in 'PasswordAuthentication yes' 'PermitRootLogin yes'; do
+            echo "${override}" | sudo tee /etc/ssh/sshd_config.d/000-local.conf >/dev/null
+            run_tag | tee /tmp/ssh-hardening-override.log
+            sudo rm /etc/ssh/sshd_config.d/000-local.conf
+            grep -q 'overrides 050-sparkdock.conf' /tmp/ssh-hardening-override.log
+            grep -Eq 'changed=0 .*failed=0' /tmp/ssh-hardening-override.log
+          done
           echo "✅ SSH hardening is idempotent and a local file overrides it"
 
       - name: Fix ownership permissions and clean git state before second run
