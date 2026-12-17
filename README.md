@@ -160,6 +160,32 @@ This installs the Homebrew `homebrew-app` cask, which then updates itself. The a
 
 A small, opinion-light set of system defaults (filesystem hygiene, secure keyboard entry, expanded save/print panels, etc.) is applied by `sjust macos-defaults`. The recipe is idempotent and per-key undoable. Run **`sjust macos-defaults-info`** to see what's in the curated set and how to add personal preferences via an overrides file.
 
+### SSH Access to Your Mac
+
+Sparkdock turns off password login and root login for SSH, so **Remote Login accepts SSH keys only**. It never turns Remote Login on: do that in System Settings > General > Sharing when you need it, for example for the Herdr mobile app.
+
+To let a device in, add its public key to your Mac:
+
+```bash
+mkdir -p ~/.ssh && chmod 700 ~/.ssh
+echo "<public key>" >> ~/.ssh/authorized_keys
+chmod 600 ~/.ssh/authorized_keys
+```
+
+Check the settings in use:
+
+```bash
+sudo sshd -G | grep -Ei '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin)'
+```
+
+To allow password login again on your Mac, override the setting in a file that sorts before `050-sparkdock.conf`. `sparkdock` then prints a warning on each run:
+
+```bash
+echo "PasswordAuthentication yes" | sudo tee /etc/ssh/sshd_config.d/000-local.conf
+```
+
+With FileVault and Remote Login on, macOS still accepts your password over SSH after a restart, until the disk is unlocked. This setting does not change that: see `man apple_ssh_and_filevault`.
+
 ### Google Cloud SDK Configuration
 
 Sparkdock automatically installs and configures Google Cloud SDK during provisioning, including the `gke-gcloud-auth-plugin` component required for GKE authentication.

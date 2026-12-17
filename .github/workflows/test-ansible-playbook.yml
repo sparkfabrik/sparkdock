@@ -111,6 +111,16 @@ jobs:
               fi
           done
 
+          echo "--- SSH password login ---"
+          sshd_config="$(sudo /usr/sbin/sshd -G)"
+          for key in PasswordAuthentication KbdInteractiveAuthentication PermitRootLogin; do
+              if ! grep -qix "${key} no" <<< "${sshd_config}"; then
+                  echo "❌ sshd ${key} is not 'no'"
+                  exit 1
+              fi
+              echo "✅ sshd ${key}=no"
+          done
+
           # Test basic functionality
           echo "✅ First installation completed successfully"
 
@@ -141,6 +151,27 @@ jobs:
           run_tag | tee /tmp/homebrew-app-rerun.log
           grep -Eq 'changed=0 .*failed=0' /tmp/homebrew-app-rerun.log
           echo "✅ Homebrew desktop app opt-in installed and idempotent"
+
+      - name: Check that SSH hardening is idempotent and can be overridden
+        run: |
+          cd /opt/sparkdock
+          run_tag() {
+            ansible-playbook -i ansible/inventory.ini ansible/macos.yml --tags ssh-hardening \
+              -e ansible_become_pass=
+          }
+          run_tag | tee /tmp/ssh-hardening-rerun.log
+          grep -Eq 'changed=0 .*failed=0' /tmp/ssh-hardening-rerun.log
+          if grep -q 'overrides 050-sparkdock.conf' /tmp/ssh-hardening-rerun.log; then
+            echo "❌ Unexpected SSH password login warning"
+            exit 1
+          fi
+
+          echo 'PasswordAuthentication yes' | sudo tee /etc/ssh/sshd_config.d/000-local.conf >/dev/null
+          run_tag | tee /tmp/ssh-hardening-override.log
+          sudo rm /etc/ssh/sshd_config.d/000-local.conf
+          grep -q 'overrides 050-sparkdock.conf' /tmp/ssh-hardening-override.log
+          grep -Eq 'changed=0 .*failed=0' /tmp/ssh-hardening-override.log
+          echo "✅ SSH hardening is idempotent and a local file overrides it"
 
       - name: Fix ownership permissions and clean git state before second run
         run: |

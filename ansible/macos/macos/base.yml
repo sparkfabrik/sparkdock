@@ -1153,6 +1153,44 @@
                 docker_192_networks: "{{ docker_network_subnets.stdout_lines | default([]) | select('search', ' 192\\.168\\.') | map('trim') | list }}"
               when: docker_address_pools_config is changed or docker_192_networks | length > 0
 
+    # Remote Login stays as the person set it: this only decides how sshd
+    # authenticates when it is on. launchd starts sshd for each connection, so
+    # there is nothing to restart. Validate with `sshd -G`, not `sshd -t`, which
+    # fails on a Mac that never enabled Remote Login and has no host keys yet.
+    - name: Disable SSH password login
+      tags:
+        - ssh-hardening
+      become: yes
+      become_method: sudo
+      block:
+        - name: Deploy the Sparkdock sshd configuration
+          ansible.builtin.copy:
+            src: "{{ dev_env_dir }}/config/macos/sshd/050-sparkdock.conf"
+            dest: /etc/ssh/sshd_config.d/050-sparkdock.conf
+            owner: root
+            group: wheel
+            mode: "0644"
+            validate: /usr/sbin/sshd -G -f %s
+
+        - name: Read the effective sshd configuration
+          ansible.builtin.command: /usr/sbin/sshd -G
+          register: sshd_effective_config
+          changed_when: false
+          failed_when: false
+          check_mode: false
+
+        - name: Warn when SSH password login is not disabled
+          ansible.builtin.debug:
+            msg: >-
+              ⚠️  SSH password login is not disabled: another file in
+              /etc/ssh/sshd_config.d overrides 050-sparkdock.conf, or the sshd
+              configuration is invalid. Check it with: sudo sshd -G
+          vars:
+            sshd_effective_lines: "{{ sshd_effective_config.stdout | default('') | lower | split('\n') }}"
+          when: >-
+            'passwordauthentication no' not in sshd_effective_lines
+            or 'kbdinteractiveauthentication no' not in sshd_effective_lines
+
     - name: Configure keyboard settings
       tags: keyboard
       copy:
