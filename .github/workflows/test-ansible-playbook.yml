@@ -111,15 +111,12 @@ jobs:
               fi
           done
 
-          echo "--- SSH password login ---"
-          sshd_config="$(sudo /usr/sbin/sshd -G)"
-          for key in PasswordAuthentication KbdInteractiveAuthentication PermitRootLogin; do
-              if ! grep -qix "${key} no" <<< "${sshd_config}"; then
-                  echo "❌ sshd ${key} is not 'no'"
-                  exit 1
-              fi
-              echo "✅ sshd ${key}=no"
-          done
+          echo "--- SSH root login ---"
+          if ! sudo /usr/sbin/sshd -G | grep -qix 'PermitRootLogin no'; then
+            echo "❌ sshd PermitRootLogin is not 'no'"
+            exit 1
+          fi
+          echo "✅ sshd PermitRootLogin=no"
 
           # Test basic functionality
           echo "✅ First installation completed successfully"
@@ -152,28 +149,65 @@ jobs:
           grep -Eq 'changed=0 .*failed=0' /tmp/homebrew-app-rerun.log
           echo "✅ Homebrew desktop app opt-in installed and idempotent"
 
-      - name: Check that SSH hardening is idempotent and can be overridden
+      - name: Check SSH hardening with and without an SSH key
         run: |
           cd /opt/sparkdock
+          log=/tmp/ssh-hardening.log
+          keys="${HOME}/.ssh/authorized_keys"
+          local_conf=/etc/ssh/sshd_config.d/000-local.conf
+          keys_only_conf=/etc/ssh/sshd_config.d/050-sparkdock-keys-only.conf
+          warning='overrides the Sparkdock settings'
+          hint='has no SSH key'
+
           run_tag() {
             ansible-playbook -i ansible/inventory.ini ansible/macos.yml --tags ssh-hardening \
-              -e ansible_become_pass=
+              -e ansible_become_pass= | tee "${log}"
+            grep -Eq 'failed=0' "${log}"
           }
-          run_tag | tee /tmp/ssh-hardening-rerun.log
-          grep -Eq 'changed=0 .*failed=0' /tmp/ssh-hardening-rerun.log
-          if grep -q 'overrides 050-sparkdock.conf' /tmp/ssh-hardening-rerun.log; then
-            echo "❌ Unexpected SSH login warning"
+          fail() {
+            echo "❌ $1"
             exit 1
-          fi
+          }
+          assert_password_login_off() {
+            local key
+            for key in PasswordAuthentication KbdInteractiveAuthentication; do
+              sudo /usr/sbin/sshd -G | grep -qix "${key} no" || fail "sshd ${key} is not 'no'"
+            done
+          }
 
-          for override in 'PasswordAuthentication yes' 'PermitRootLogin yes'; do
-            echo "${override}" | sudo tee /etc/ssh/sshd_config.d/000-local.conf >/dev/null
-            run_tag | tee /tmp/ssh-hardening-override.log
-            sudo rm /etc/ssh/sshd_config.d/000-local.conf
-            grep -q 'overrides 050-sparkdock.conf' /tmp/ssh-hardening-override.log
-            grep -Eq 'changed=0 .*failed=0' /tmp/ssh-hardening-override.log
-          done
-          echo "✅ SSH hardening is idempotent and a local file overrides it"
+          mkdir -p -m 700 "${HOME}/.ssh"
+          sudo rm -f "${keys_only_conf}"
+
+          # Allow passwords explicitly, so the runner image's own sshd settings do not matter.
+          echo '# no key here' > "${keys}"
+          echo 'PasswordAuthentication yes' | sudo tee "${local_conf}" >/dev/null
+          run_tag
+          grep -q "${hint}" "${log}" || fail "No explanation without an SSH key"
+          if grep -q "${warning}" "${log}"; then fail "Unexpected warning without an SSH key"; fi
+          if [ -e "${keys_only_conf}" ]; then fail "Password login turned off without an SSH key"; fi
+          sudo rm "${local_conf}"
+          echo "✅ Without an SSH key, password login is left as it is"
+
+          ssh-keygen -q -t ed25519 -N '' -f "${RUNNER_TEMP}/ssh-hardening-key"
+          cp "${RUNNER_TEMP}/ssh-hardening-key.pub" "${keys}"
+          run_tag
+          assert_password_login_off
+          if grep -q -e "${warning}" -e "${hint}" "${log}"; then fail "Unexpected message with an SSH key"; fi
+          echo "✅ With an SSH key, password login is off"
+
+          echo 'PasswordAuthentication yes' | sudo tee "${local_conf}" >/dev/null
+          run_tag
+          grep -q 'changed=0 ' "${log}" || fail "SSH hardening is not idempotent"
+          grep -q "${warning}" "${log}" || fail "No warning when a local file allows password login"
+          echo "✅ A second run changes nothing and reports the password login override"
+
+          rm "${keys}"
+          echo 'PermitRootLogin yes' | sudo tee "${local_conf}" >/dev/null
+          run_tag
+          sudo rm "${local_conf}"
+          grep -q "${warning}" "${log}" || fail "No warning when a local file allows root login"
+          assert_password_login_off
+          echo "✅ Without the key, password login stays off and a root login override is reported"
 
       - name: Fix ownership permissions and clean git state before second run
         run: |

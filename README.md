@@ -162,9 +162,11 @@ A small, opinion-light set of system defaults (filesystem hygiene, secure keyboa
 
 ### SSH Access to Your Mac
 
-Sparkdock turns off password login and root login for SSH, so **Remote Login accepts SSH keys only**. It never turns Remote Login on: do that in System Settings > General > Sharing when you need it, for example for the Herdr mobile app.
+Once `~/.ssh/authorized_keys` has a key, Sparkdock turns off password login for SSH, so **Remote Login accepts SSH keys only**. Without a key, it leaves password login as it is and prints how to add one. Root login is turned off in both cases.
 
-To let a device in, add its public key to your Mac:
+Sparkdock never turns Remote Login on: do that in System Settings > General > Sharing when you need it, for example for the Herdr mobile app.
+
+To let a device in, add its public key to your Mac. Add every device you connect from before you run `sparkdock`, because the first key turns password login off for all of them:
 
 ```bash
 mkdir -p ~/.ssh && chmod 700 ~/.ssh
@@ -178,7 +180,7 @@ Check the settings in use:
 sudo sshd -G | grep -Ei '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin)'
 ```
 
-To allow password login again on your Mac, override the setting in a file that sorts before `050-sparkdock.conf`. `sparkdock` then prints a warning on each run:
+To allow password login again on your Mac, override the setting in a file that sorts before the `050-sparkdock` files. `sparkdock` then prints a warning on each run:
 
 ```bash
 echo "PasswordAuthentication yes" | sudo tee /etc/ssh/sshd_config.d/000-local.conf

@@ -1154,16 +1154,39 @@
               when: docker_address_pools_config is changed or docker_192_networks | length > 0
 
     # Remote Login stays as the person set it: this only decides how sshd
-    # authenticates when it is on. launchd starts sshd for each connection, so
-    # there is nothing to restart. Validate with `sshd -G`, not `sshd -t`, which
-    # fails on a Mac that never enabled Remote Login and has no host keys yet.
-    - name: Disable SSH password login
+    # authenticates when it is on. Password login is turned off only once the
+    # user has a key, so nobody is locked out, and it is never turned back on.
+    # launchd starts sshd for each connection, so there is nothing to restart.
+    # Validate with `sshd -G`, not `sshd -t`, which fails on a Mac that never
+    # enabled Remote Login and has no host keys yet.
+    - name: Harden SSH logins
       tags:
         - ssh-hardening
       become: yes
       become_method: sudo
+      vars:
+        sshd_effective_lines: "{{ sshd_effective_config.stdout | default('') | lower | split('\n') }}"
+        ssh_password_login_off: >-
+          {{ 'passwordauthentication no' in sshd_effective_lines
+             and 'kbdinteractiveauthentication no' in sshd_effective_lines }}
       block:
-        - name: Deploy the Sparkdock sshd configuration
+        # Succeeds only when the file has at least one valid key. The output
+        # lists key comments, often email addresses, so it stays out of the log.
+        - name: Check for an SSH key that can log in to this Mac
+          ansible.builtin.command:
+            argv:
+              - /usr/bin/ssh-keygen
+              - -l
+              - -f
+              - "{{ ansible_facts['env']['HOME'] }}/.ssh/authorized_keys"
+          become: no
+          register: ssh_authorized_keys
+          changed_when: false
+          failed_when: false
+          check_mode: false
+          no_log: true
+
+        - name: Disable SSH root login
           ansible.builtin.copy:
             src: "{{ dev_env_dir }}/config/macos/sshd/050-sparkdock.conf"
             dest: /etc/ssh/sshd_config.d/050-sparkdock.conf
@@ -1172,6 +1195,16 @@
             mode: "0644"
             validate: /usr/sbin/sshd -G -f %s
 
+        - name: Disable SSH password login when a key exists
+          ansible.builtin.copy:
+            src: "{{ dev_env_dir }}/config/macos/sshd/050-sparkdock-keys-only.conf"
+            dest: /etc/ssh/sshd_config.d/050-sparkdock-keys-only.conf
+            owner: root
+            group: wheel
+            mode: "0644"
+            validate: /usr/sbin/sshd -G -f %s
+          when: ssh_authorized_keys.rc == 0
+
         - name: Read the effective sshd configuration
           ansible.builtin.command: /usr/sbin/sshd -G
           register: sshd_effective_config
@@ -1179,18 +1212,27 @@
           failed_when: false
           check_mode: false
 
-        - name: Warn when SSH password or root login is not disabled
+        - name: Warn when the SSH settings are not in use
           ansible.builtin.debug:
             msg: >-
               ⚠️  SSH password or root login is not disabled: another file in
-              /etc/ssh/sshd_config.d overrides 050-sparkdock.conf, or the sshd
-              configuration is invalid. Check it with: sudo sshd -G
-          vars:
-            sshd_effective_lines: "{{ sshd_effective_config.stdout | default('') | lower | split('\n') }}"
+              /etc/ssh/sshd_config.d overrides the Sparkdock settings, or the
+              sshd configuration is invalid. Check it with: sudo sshd -G
           when: >-
-            'passwordauthentication no' not in sshd_effective_lines
-            or 'kbdinteractiveauthentication no' not in sshd_effective_lines
-            or 'permitrootlogin no' not in sshd_effective_lines
+            'permitrootlogin no' not in sshd_effective_lines
+            or (ssh_authorized_keys.rc == 0 and not ssh_password_login_off)
+
+        - name: Explain how to turn off SSH password login
+          ansible.builtin.debug:
+            msg: >-
+              ℹ️  SSH password login is unchanged, because ~/.ssh/authorized_keys
+              has no SSH key. If you use Remote Login, add the public key of each
+              device you connect from to that file, then run sparkdock again to
+              turn password login off.
+          when:
+            - ssh_authorized_keys.rc != 0
+            - sshd_effective_config.rc == 0
+            - not ssh_password_login_off
 
     - name: Configure keyboard settings
       tags: keyboard
