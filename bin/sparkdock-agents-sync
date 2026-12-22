@@ -226,7 +226,8 @@ get_source_commit() (
 # --- Skill sync ---
 
 # True when every file the upstream skill ships is installed with the same
-# content and executable bit, and every symlink it ships with the same target.
+# content, and is executable when upstream ships it executable, and every
+# symlink it ships is installed with the same target.
 # A file that exists only in the install is ignored, so one that a tool or the
 # user added never counts as a difference.
 # Args: <source_dir> <target_dir>
@@ -269,9 +270,9 @@ skill_matches_upstream() {
         if [[ "${compare_each_file}" == true ]] && ! cmp -s "${source_file}" "${target_file}"; then
             return 1
         fi
-        if [[ -x "${source_file}" ]]; then
-            [[ -x "${target_file}" ]] || return 1
-        elif [[ -x "${target_file}" ]]; then
+        # Only a missing executable bit is a difference: one that the user
+        # added to an installed file stays.
+        if [[ -x "${source_file}" && ! -x "${target_file}" ]]; then
             return 1
         fi
     done < <(find "${source_dir}" -mindepth 1 -print0)
@@ -279,9 +280,11 @@ skill_matches_upstream() {
     return 0
 }
 
-# Copy the upstream skill over the installed one, dotfiles, symlinks and file
-# modes included. Nothing else is removed: a file that upstream stopped
-# shipping stays. Returns non-zero as soon as a step fails.
+# Copy the upstream skill over the installed one, dotfiles and symlinks
+# included. Nothing else is removed: a file that upstream stopped shipping
+# stays. Installed directories and files keep their modes: the only change is
+# the executable bit added to a file that upstream ships executable. Returns
+# non-zero as soon as a step fails.
 # Args: <source_dir> <target_dir>
 install_skill_files() {
     local source_dir="${1%/}"
@@ -304,7 +307,21 @@ install_skill_files() {
         fi
     done < <(find "${source_dir}" -mindepth 1 -print0)
 
-    cp -Rp "${source_dir}/." "${target_dir}/"
+    # No -p: it would give every installed directory and file the upstream
+    # mode, and so reopen a folder that its owner made private.
+    cp -R "${source_dir}/." "${target_dir}/" || return 1
+
+    # cp keeps the mode of a file that was already installed, so a file that
+    # upstream ships executable gets the bit here. No permission is ever
+    # removed.
+    while IFS= read -r -d '' source_entry; do
+        target_entry="${target_dir}/${source_entry#"${source_dir}"/}"
+        if [[ -x "${source_entry}" && ! -x "${target_entry}" ]]; then
+            chmod +x "${target_entry}" || return 1
+        fi
+    done < <(find "${source_dir}" -type f -print0)
+
+    return 0
 }
 
 # Copy the upstream skill into place. A skill that cannot be copied, such as

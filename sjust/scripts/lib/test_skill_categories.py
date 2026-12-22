@@ -949,6 +949,80 @@ class SkillCategoryIntegrationTest(unittest.TestCase):
         self.assert_copy_failed_and_sync_went_on(self.sync_output())
         self.assertEqual(["skills/core"], self.manifest_entries_of("core"))
 
+    def make_core_private(self) -> dict[str, int]:
+        """Restrict the installed skill to its owner and return the modes."""
+        wanted = {
+            "": 0o700,
+            "references": 0o700,
+            "references/guide.md": 0o600,
+            "SKILL.md": 0o600,
+        }
+        for relative_path, mode in wanted.items():
+            self.installed(relative_path).chmod(mode)
+        return wanted
+
+    def modes_of_core(self, relative_paths: Any) -> dict[str, int]:
+        return {
+            relative_path: self.installed(relative_path).stat().st_mode & 0o777
+            for relative_path in relative_paths
+        }
+
+    def test_sync_keeps_the_modes_of_a_private_skill(self) -> None:
+        self.install_core_with_a_reference()
+        private = self.make_core_private()
+
+        # A change outside SKILL.md.
+        self.write_upstream_file("references/guide.md", "version 2\n")
+        self.commit_upstream("change the reference only")
+        self.assertIn("Skill updated: core", self.sync_output())
+        self.assertEqual(
+            "version 2\n", self.installed("references/guide.md").read_text()
+        )
+        self.assertEqual(private, self.modes_of_core(private))
+
+        # A change of SKILL.md, with a new folder next to the private ones.
+        self.write_upstream_file(
+            "SKILL.md", "---\nname: core\ndescription: Changed\n---\n"
+        )
+        self.write_upstream_file("extra/new.md", "new\n")
+        self.commit_upstream("change SKILL.md and add a folder")
+        self.assertIn("Skill updated: core", self.sync_output())
+        self.assertEqual("new\n", self.installed("extra/new.md").read_text())
+        self.assertEqual(private, self.modes_of_core(private))
+        self.assertNotIn("Skill updated", self.sync_output())
+
+    def test_sync_adds_the_executable_bit_to_a_private_file(self) -> None:
+        script = self.write_upstream_file("scripts/run.sh", "#!/bin/sh\n")
+        self.commit_upstream("add a script")
+        self.run_sync()
+        installed = self.installed("scripts/run.sh")
+        installed.chmod(0o600)
+
+        script.chmod(0o755)
+        self.commit_upstream("make the script executable")
+        self.run_sync()
+        mode = installed.stat().st_mode & 0o777
+        self.assertTrue(mode & 0o100, oct(mode))
+        # Still not readable or writable by anyone else.
+        self.assertFalse(mode & 0o066, oct(mode))
+        self.assertNotIn("Skill updated", self.sync_output())
+
+    def test_sync_keeps_an_executable_bit_the_user_added(self) -> None:
+        self.write_upstream_file("scripts/run.sh", "#!/bin/sh\n")
+        self.commit_upstream("add a script that is not executable")
+        self.run_sync()
+        installed = self.installed("scripts/run.sh")
+        installed.chmod(0o755)
+
+        self.assertNotIn("Skill updated", self.sync_output())
+        self.assertTrue(installed.stat().st_mode & 0o100)
+
+        # Also when the skill is copied again for another reason.
+        self.write_upstream_file("references/guide.md", "version 1\n")
+        self.commit_upstream("add a reference")
+        self.assertIn("Skill updated: core", self.sync_output())
+        self.assertTrue(installed.stat().st_mode & 0o100)
+
 
 if __name__ == "__main__":
     unittest.main()
