@@ -70,6 +70,7 @@ fi
 SKILLS_ADDED=0
 SKILLS_UPDATED=0
 SKILLS_SKIPPED=0
+SKILLS_FAILED=0
 SKILLS_UNCHANGED=0
 SKILLS_REMOVED=0
 SKILLS_ORPHAN_SKIPPED=0
@@ -222,6 +223,51 @@ get_source_commit() (
 
 # --- Skill sync ---
 
+# True when every file the upstream skill ships is installed with the same
+# content and executable bit. A file that exists only in the install is
+# ignored, so one that a tool or the user added never counts as a difference.
+# Args: <source_dir> <target_dir>
+skill_matches_upstream() {
+    local source_dir="${1%/}"
+    local target_dir="${2%/}"
+    local line source_file target_file
+    local compare_each_file=false
+
+    # One diff for the whole tree: a cmp per file takes seconds on a skill with
+    # hundreds of files.
+    while IFS= read -r line; do
+        if [[ "${line}" != "Only in ${target_dir}"[:/]* ]]; then
+            compare_each_file=true
+            break
+        fi
+    done < <(LC_ALL=C diff -rq "${source_dir}" "${target_dir}" 2>&1 || true)
+
+    # diff matches file names exactly and does not compare file modes. When it
+    # reports a difference, each upstream file is compared by its own path, so
+    # a file that upstream renamed only in case still matches on a file system
+    # that ignores case.
+    while IFS= read -r -d '' source_file; do
+        target_file="${target_dir}/${source_file#"${source_dir}"/}"
+        if [[ "${compare_each_file}" == true ]] && ! cmp -s "${source_file}" "${target_file}"; then
+            return 1
+        fi
+        if [[ -x "${source_file}" ]]; then
+            [[ -x "${target_file}" ]] || return 1
+        elif [[ -x "${target_file}" ]]; then
+            return 1
+        fi
+    done < <(find "${source_dir}" -type f -print0)
+
+    return 0
+}
+
+# Copy the upstream skill over the installed one, dotfiles and file modes
+# included. Nothing is removed: a file that upstream stopped shipping stays.
+# Args: <source_dir> <target_dir>
+install_skill_files() {
+    cp -Rp "${1%/}/." "${2%/}/"
+}
+
 # Sync a single skill from cache to target.
 # Args: <name> <source_dir> <manifest_section> <manifest_key>
 sync_skill() {
@@ -241,7 +287,7 @@ sync_skill() {
     # New skill — doesn't exist in target yet
     if [[ ! -d "${target_dir}" ]]; then
         mkdir -p "${target_dir}"
-        cp -R "${source_dir}/"* "${target_dir}/"
+        install_skill_files "${source_dir}" "${target_dir}"
         manifest_set "${manifest_section}" "${manifest_key}" "${source_sha}" "${source_commit}"
         SKILLS_ADDED=$((SKILLS_ADDED + 1))
         log_success "Skill added: ${skill_name}"
@@ -255,18 +301,36 @@ sync_skill() {
         local manifest_sha
         manifest_sha="$(manifest_get_sha "${manifest_section}" "${manifest_key}")"
 
-        # If source matches installed, nothing to do (but ensure manifest exists)
+        # SKILL.md matches upstream, so there is no local change to protect.
+        # Another file of the skill may still differ from upstream. A skill
+        # directory that is a symlink is someone's own copy, such as a checkout
+        # under development: its other files are left alone.
         if [[ "${source_sha}" = "${installed_sha}" ]]; then
-            if [[ -z "${manifest_sha}" ]]; then
-                manifest_set "${manifest_section}" "${manifest_key}" "${source_sha}" "${source_commit}"
+            if [[ -L "${target_dir}" ]] || skill_matches_upstream "${source_dir}" "${target_dir}"; then
+                # Nothing to do (but ensure manifest exists)
+                if [[ -z "${manifest_sha}" ]]; then
+                    manifest_set "${manifest_section}" "${manifest_key}" "${source_sha}" "${source_commit}"
+                fi
+                SKILLS_UNCHANGED=$((SKILLS_UNCHANGED + 1))
+                return
             fi
-            SKILLS_UNCHANGED=$((SKILLS_UNCHANGED + 1))
+
+            # Not fatal: one skill that cannot be copied, such as a local
+            # directory where upstream ships a file, must not stop the others.
+            if ! install_skill_files "${source_dir}" "${target_dir}"; then
+                SKILLS_FAILED=$((SKILLS_FAILED + 1))
+                log_warn "Skill not updated: ${skill_name} (could not copy the upstream files, see the error above)"
+                return
+            fi
+            manifest_set "${manifest_section}" "${manifest_key}" "${source_sha}" "${source_commit}"
+            SKILLS_UPDATED=$((SKILLS_UPDATED + 1))
+            log_success "Skill updated: ${skill_name}"
             return
         fi
 
         # If manifest SHA matches installed SHA, safe to update (user hasn't modified)
         if [[ -n "${manifest_sha}" ]] && [[ "${manifest_sha}" = "${installed_sha}" ]]; then
-            cp -R "${source_dir}/"* "${target_dir}/"
+            install_skill_files "${source_dir}" "${target_dir}"
             manifest_set "${manifest_section}" "${manifest_key}" "${source_sha}" "${source_commit}"
             SKILLS_UPDATED=$((SKILLS_UPDATED + 1))
             log_success "Skill updated: ${skill_name}"
@@ -275,7 +339,7 @@ sync_skill() {
 
         # Conflict: user has modified the skill
         if [[ "${FORCE}" = true ]]; then
-            cp -R "${source_dir}/"* "${target_dir}/"
+            install_skill_files "${source_dir}" "${target_dir}"
             manifest_set "${manifest_section}" "${manifest_key}" "${source_sha}" "${source_commit}"
             SKILLS_UPDATED=$((SKILLS_UPDATED + 1))
             log_warn "Skill force-updated: ${skill_name} (local modifications overwritten)"
@@ -288,7 +352,7 @@ sync_skill() {
     fi
 
     # Target directory exists but no SKILL.md — treat as new
-    cp -R "${source_dir}/"* "${target_dir}/"
+    install_skill_files "${source_dir}" "${target_dir}"
     manifest_set "${manifest_section}" "${manifest_key}" "${source_sha}" "${source_commit}"
     SKILLS_ADDED=$((SKILLS_ADDED + 1))
     log_success "Skill added: ${skill_name}"
@@ -1176,7 +1240,7 @@ print_relocation_notice() {
 print_summary() {
     local runner
     runner="$(get_harness_runner)"
-    local skills_total=$((SKILLS_ADDED + SKILLS_UPDATED + SKILLS_SKIPPED + SKILLS_UNCHANGED + SKILLS_REMOVED + SKILLS_ORPHAN_SKIPPED + SKILLS_RELOCATED + SKILLS_RELOCATION_SKIPPED))
+    local skills_total=$((SKILLS_ADDED + SKILLS_UPDATED + SKILLS_SKIPPED + SKILLS_FAILED + SKILLS_UNCHANGED + SKILLS_REMOVED + SKILLS_ORPHAN_SKIPPED + SKILLS_RELOCATED + SKILLS_RELOCATION_SKIPPED))
     local agents_total=$((AGENTS_ADDED + AGENTS_UPDATED + AGENTS_SKIPPED + AGENTS_UNCHANGED + AGENTS_REMOVED + AGENTS_ORPHAN_SKIPPED))
     local total=$((skills_total + agents_total))
 
@@ -1189,6 +1253,7 @@ print_summary() {
         [[ "${SKILLS_UPDATED}" -gt 0 ]] && summary+=" ${SKILLS_UPDATED} updated,"
         [[ "${SKILLS_REMOVED}" -gt 0 ]] && summary+=" ${SKILLS_REMOVED} removed,"
         [[ "${SKILLS_SKIPPED}" -gt 0 ]] && summary+=" ${SKILLS_SKIPPED} skipped,"
+        [[ "${SKILLS_FAILED}" -gt 0 ]] && summary+=" ${SKILLS_FAILED} failed,"
         [[ "${SKILLS_ORPHAN_SKIPPED}" -gt 0 ]] && summary+=" ${SKILLS_ORPHAN_SKIPPED} orphan-skipped,"
         [[ "${SKILLS_RELOCATED}" -gt 0 ]] && summary+=" ${SKILLS_RELOCATED} migrated,"
         [[ "${SKILLS_RELOCATION_SKIPPED}" -gt 0 ]] && summary+=" ${SKILLS_RELOCATION_SKIPPED} migrated-kept,"

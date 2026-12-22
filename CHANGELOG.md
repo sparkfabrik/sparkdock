@@ -289,6 +289,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `sjust sf-harness-sync` and provisioning install every changed file of a skill, such as a reference or a script, and no longer skip a change that leaves `SKILL.md` untouched
 - Shells that start without `LANG`, such as Herdr or tmux panes started over SSH, get a UTF-8 locale (`C.UTF-8` on Linux, `en_US.UTF-8` on macOS) instead of running in the C locale
 - The starship prompt shows the operating system icon again instead of a blank space at the start of the line
 - `sjust shell-enable` recognizes an existing Sparkdock block that uses another path, such as `/opt/sparkdock`, and no longer offers to add a second one

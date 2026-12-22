@@ -387,6 +387,10 @@ Codex CLI is in the skills registry only. It reads `~/.agents/skills` natively; 
 
 Located at `~/.cache/sparkdock/sf-skills-manifest.json`. V2 format with `skills` and `agents` top-level keys. V1 manifests upgrade organically (no migration code). Agent entries use composite keys like `the-architect/copilot`.
 
+### Skill Updates
+
+`sync_skill` in `bin/sparkdock-agents-sync` compares every file an upstream skill ships with the installed copy, so a change to a reference or a script installs without a `SKILL.md` change. Only a locally modified `SKILL.md` keeps a skill from updating: a local edit to any other file is overwritten by the next sync. A file that exists only in the install is kept, including one that upstream stopped shipping. A skill directory that is a symlink, such as a checkout under development, keeps its other files until its `SKILL.md` changes upstream. A skill whose files cannot be copied counts as `failed` in the summary, and the sync continues with the others.
+
 ### User Configuration
 
 `~/.config/sparkdock/harness.json` (version `1`) holds the two per-user opt-in/opt-out lists, written atomically by `bin/common/skill-categories.sh`: `enabled_skill_categories` (which optional categories to install) and `disabled_skills` (which individual skills to keep installed but unlinked). Both readers fail closed — a malformed value aborts the sync rather than silently defaulting to "nothing configured", so a broken file can never re-link a skill the user turned off. The file is created on demand; there is no Ansible task for it.

@@ -510,6 +510,186 @@ class SkillCategoryIntegrationTest(unittest.TestCase):
             sorted(manifest["optional_skills"]),
         )
 
+    def commit_upstream(self, message: str) -> None:
+        self.git("add", "-A")
+        self.git("commit", "-m", message)
+
+    def write_upstream_file(self, relative_path: str, text: str) -> Path:
+        """Write a file of the system skill `core` upstream, without committing."""
+        path = self.upstream / "skills" / "system" / "core" / relative_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    def installed(self, relative_path: str) -> Path:
+        return self.home / ".agents" / "skills" / "core" / relative_path
+
+    def sync_output(self, *arguments: str) -> str:
+        result = self.run_sync(*arguments)
+        return result.stdout + result.stderr
+
+    def install_core_with_a_reference(self) -> None:
+        self.write_upstream_file("references/guide.md", "version 1\n")
+        self.commit_upstream("add a reference")
+        self.run_sync()
+
+    def test_sync_installs_a_change_outside_skill_md(self) -> None:
+        self.install_core_with_a_reference()
+        installed_commit = self.read_manifest()["skills"]["core"]["source_commit"]
+
+        self.write_upstream_file("references/guide.md", "version 2\n")
+        self.commit_upstream("change the reference only")
+
+        self.assertIn("Skill updated: core", self.sync_output())
+        self.assertEqual(
+            "version 2\n", self.installed("references/guide.md").read_text()
+        )
+        self.assertNotEqual(
+            installed_commit, self.read_manifest()["skills"]["core"]["source_commit"]
+        )
+        self.assertNotIn("Skill updated", self.sync_output())
+
+    def test_sync_installs_an_added_file_a_dotfile_and_an_executable_bit(self) -> None:
+        script = self.write_upstream_file("scripts/run.sh", "#!/bin/sh\n")
+        self.commit_upstream("add a script")
+        self.run_sync()
+        self.assertFalse(os.access(self.installed("scripts/run.sh"), os.X_OK))
+
+        script.chmod(0o755)
+        self.write_upstream_file("references/new.md", "new\n")
+        self.write_upstream_file(".config", "dotfile\n")
+        self.commit_upstream("add files and an executable bit")
+
+        self.assertIn("Skill updated: core", self.sync_output())
+        self.assertTrue(os.access(self.installed("scripts/run.sh"), os.X_OK))
+        self.assertEqual("new\n", self.installed("references/new.md").read_text())
+        self.assertEqual("dotfile\n", self.installed(".config").read_text())
+        self.assertNotIn("Skill updated", self.sync_output())
+
+    def test_sync_keeps_files_that_exist_only_locally(self) -> None:
+        self.install_core_with_a_reference()
+        local_files = [
+            self.installed("notes.md"),
+            self.installed("scripts/__pycache__/run.pyc"),
+        ]
+        for local_file in local_files:
+            local_file.parent.mkdir(parents=True, exist_ok=True)
+            local_file.write_text("local\n")
+
+        self.assertNotIn("Skill updated", self.sync_output())
+
+        self.write_upstream_file("references/guide.md", "version 2\n")
+        self.commit_upstream("change the reference")
+        self.assertIn("Skill updated: core", self.sync_output())
+        for local_file in local_files:
+            self.assertEqual("local\n", local_file.read_text())
+
+    def test_sync_keeps_a_file_that_upstream_removed(self) -> None:
+        self.install_core_with_a_reference()
+        (
+            self.upstream / "skills" / "system" / "core" / "references" / "guide.md"
+        ).unlink()
+        self.commit_upstream("remove the reference")
+
+        self.assertNotIn("Skill updated", self.sync_output())
+        self.assertTrue(self.installed("references/guide.md").exists())
+
+    def test_modified_skill_md_blocks_the_update_of_the_other_files(self) -> None:
+        self.install_core_with_a_reference()
+        skill_file = self.installed("SKILL.md")
+        skill_file.write_text(skill_file.read_text() + "\nLocal change\n")
+        self.installed("references/guide.md").write_text("local\n")
+
+        self.write_upstream_file("references/guide.md", "version 2\n")
+        self.commit_upstream("change the reference")
+
+        self.assertIn("locally modified", self.sync_output())
+        self.assertEqual("local\n", self.installed("references/guide.md").read_text())
+
+        self.run_sync("--force")
+        self.assertEqual(
+            "version 2\n", self.installed("references/guide.md").read_text()
+        )
+
+    def test_sync_completes_a_skill_copied_only_in_part(self) -> None:
+        self.install_core_with_a_reference()
+        skill_file = self.write_upstream_file(
+            "SKILL.md", "---\nname: core\ndescription: Changed\n---\n"
+        )
+        self.write_upstream_file("references/guide.md", "version 2\n")
+        self.commit_upstream("change both files")
+        # An interrupted update: SKILL.md is the new one, the reference is not.
+        self.installed("SKILL.md").write_text(skill_file.read_text())
+
+        self.run_sync()
+        self.assertEqual(
+            "version 2\n", self.installed("references/guide.md").read_text()
+        )
+
+    def test_a_skill_that_cannot_be_copied_does_not_stop_the_sync(self) -> None:
+        self.install_core_with_a_reference()
+        # A local directory where upstream ships a file.
+        blocked = self.installed("references/guide.md")
+        blocked.unlink()
+        blocked.mkdir()
+        (blocked / "keep.md").write_text("local\n")
+        self.add_system_skill("other")
+
+        output = self.sync_output()
+        self.assertIn("Skill not updated: core", output)
+        self.assertIn("1 failed", output)
+        self.assertTrue((self.home / ".agents" / "skills" / "other").is_dir())
+        self.assertEqual("local\n", (blocked / "keep.md").read_text())
+
+    def test_optional_skill_gets_a_change_outside_skill_md(self) -> None:
+        reference = (
+            self.upstream / "skills" / "angular" / "angular-developer" / "guide.md"
+        )
+        reference.write_text("version 1\n")
+        self.commit_upstream("add a reference to an optional skill")
+        self.run_sync("category", "enable", "angular")
+
+        reference.write_text("version 2\n")
+        self.commit_upstream("change the reference only")
+
+        self.assertIn("Skill updated: angular-developer", self.sync_output())
+        installed = self.home / ".agents" / "skills" / "angular-developer" / "guide.md"
+        self.assertEqual("version 2\n", installed.read_text())
+
+    def test_sync_leaves_the_other_files_of_a_symlinked_skill_alone(self) -> None:
+        self.install_core_with_a_reference()
+        # The skill directory is a link to a copy kept elsewhere, such as a
+        # checkout under development.
+        skill_dir = self.home / ".agents" / "skills" / "core"
+        checkout = self.home / "checkout" / "core"
+        checkout.parent.mkdir()
+        skill_dir.rename(checkout)
+        skill_dir.symlink_to(checkout)
+        (checkout / "references" / "guide.md").write_text("work in progress\n")
+
+        self.assertNotIn("Skill updated", self.sync_output())
+        self.assertEqual(
+            "work in progress\n", (checkout / "references" / "guide.md").read_text()
+        )
+        self.assertTrue(skill_dir.is_symlink())
+
+    def test_a_file_renamed_only_in_case_does_not_update_on_every_sync(self) -> None:
+        self.install_core_with_a_reference()
+        self.git(
+            "mv",
+            "skills/system/core/references/guide.md",
+            "skills/system/core/references/GUIDE.md",
+        )
+        self.git("commit", "-m", "rename the reference only in case")
+
+        # A file system that ignores case already has the file; one that does
+        # not installs it under the new name once.
+        self.run_sync()
+        self.assertNotIn("Skill updated", self.sync_output())
+        self.assertEqual(
+            "version 1\n", self.installed("references/GUIDE.md").read_text()
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
