@@ -256,6 +256,14 @@ skill_matches_upstream() {
             fi
             continue
         fi
+        # Upstream ships a file or a directory here: a symlink in the install
+        # is a difference, even when it leads to the same content.
+        if [[ -L "${target_file}" ]]; then
+            return 1
+        fi
+        if [[ -d "${source_file}" ]]; then
+            continue
+        fi
         if [[ "${compare_each_file}" == true ]] && ! cmp -s "${source_file}" "${target_file}"; then
             return 1
         fi
@@ -264,33 +272,51 @@ skill_matches_upstream() {
         elif [[ -x "${target_file}" ]]; then
             return 1
         fi
-    done < <(find "${source_dir}" \( -type f -o -type l \) -print0)
+    done < <(find "${source_dir}" -mindepth 1 -print0)
 
     return 0
 }
 
 # Copy the upstream skill over the installed one, dotfiles, symlinks and file
 # modes included. Nothing else is removed: a file that upstream stopped
-# shipping stays.
+# shipping stays. Returns non-zero as soon as a step fails.
 # Args: <source_dir> <target_dir>
 install_skill_files() {
     local source_dir="${1%/}"
     local target_dir="${2%/}"
     local source_entry target_entry
 
+    mkdir -p "${target_dir}" || return 1
+
     # cp writes through an installed symlink, into the file it points to, and
     # cannot always put a symlink where a file is. Make room first: remove an
     # installed symlink at a path upstream ships, and a file that upstream now
     # ships as a symlink. find lists a directory before its content, so a
     # symlinked directory is removed before anything inside it is looked at.
+    # A symlink that cannot be removed stops the copy, which would otherwise
+    # write through it.
     while IFS= read -r -d '' source_entry; do
         target_entry="${target_dir}/${source_entry#"${source_dir}"/}"
         if [[ -L "${target_entry}" ]] || [[ -L "${source_entry}" && -f "${target_entry}" ]]; then
-            rm -f "${target_entry}"
+            rm -f "${target_entry}" || return 1
         fi
     done < <(find "${source_dir}" -mindepth 1 -print0)
 
     cp -Rp "${source_dir}/." "${target_dir}/"
+}
+
+# Copy the upstream skill into place. A skill that cannot be copied, such as
+# one with a local directory where upstream ships a file, must not stop the
+# sync of the others: it is counted as failed and the caller leaves its
+# manifest entry as it is, so the next sync tries again.
+# Args: <name> <source_dir> <target_dir>
+copy_skill() {
+    if install_skill_files "$2" "$3"; then
+        return 0
+    fi
+    SKILLS_FAILED=$((SKILLS_FAILED + 1))
+    log_warn "Skill copy failed: $1 (see the error above)"
+    return 1
 }
 
 # Sync a single skill from cache to target.
@@ -311,8 +337,7 @@ sync_skill() {
 
     # New skill — doesn't exist in target yet
     if [[ ! -d "${target_dir}" ]]; then
-        mkdir -p "${target_dir}"
-        install_skill_files "${source_dir}" "${target_dir}"
+        copy_skill "${skill_name}" "${source_dir}" "${target_dir}" || return 0
         manifest_set "${manifest_section}" "${manifest_key}" "${source_sha}" "${source_commit}"
         SKILLS_ADDED=$((SKILLS_ADDED + 1))
         log_success "Skill added: ${skill_name}"
@@ -340,13 +365,7 @@ sync_skill() {
                 return
             fi
 
-            # Not fatal: one skill that cannot be copied, such as a local
-            # directory where upstream ships a file, must not stop the others.
-            if ! install_skill_files "${source_dir}" "${target_dir}"; then
-                SKILLS_FAILED=$((SKILLS_FAILED + 1))
-                log_warn "Skill not updated: ${skill_name} (could not copy the upstream files, see the error above)"
-                return
-            fi
+            copy_skill "${skill_name}" "${source_dir}" "${target_dir}" || return 0
             manifest_set "${manifest_section}" "${manifest_key}" "${source_sha}" "${source_commit}"
             SKILLS_UPDATED=$((SKILLS_UPDATED + 1))
             log_success "Skill updated: ${skill_name}"
@@ -355,7 +374,7 @@ sync_skill() {
 
         # If manifest SHA matches installed SHA, safe to update (user hasn't modified)
         if [[ -n "${manifest_sha}" ]] && [[ "${manifest_sha}" = "${installed_sha}" ]]; then
-            install_skill_files "${source_dir}" "${target_dir}"
+            copy_skill "${skill_name}" "${source_dir}" "${target_dir}" || return 0
             manifest_set "${manifest_section}" "${manifest_key}" "${source_sha}" "${source_commit}"
             SKILLS_UPDATED=$((SKILLS_UPDATED + 1))
             log_success "Skill updated: ${skill_name}"
@@ -364,7 +383,7 @@ sync_skill() {
 
         # Conflict: user has modified the skill
         if [[ "${FORCE}" = true ]]; then
-            install_skill_files "${source_dir}" "${target_dir}"
+            copy_skill "${skill_name}" "${source_dir}" "${target_dir}" || return 0
             manifest_set "${manifest_section}" "${manifest_key}" "${source_sha}" "${source_commit}"
             SKILLS_UPDATED=$((SKILLS_UPDATED + 1))
             log_warn "Skill force-updated: ${skill_name} (local modifications overwritten)"
@@ -377,7 +396,7 @@ sync_skill() {
     fi
 
     # Target directory exists but no SKILL.md — treat as new
-    install_skill_files "${source_dir}" "${target_dir}"
+    copy_skill "${skill_name}" "${source_dir}" "${target_dir}" || return 0
     manifest_set "${manifest_section}" "${manifest_key}" "${source_sha}" "${source_commit}"
     SKILLS_ADDED=$((SKILLS_ADDED + 1))
     log_success "Skill added: ${skill_name}"

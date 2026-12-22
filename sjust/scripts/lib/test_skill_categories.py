@@ -626,20 +626,85 @@ class SkillCategoryIntegrationTest(unittest.TestCase):
             "version 2\n", self.installed("references/guide.md").read_text()
         )
 
-    def test_a_skill_that_cannot_be_copied_does_not_stop_the_sync(self) -> None:
-        self.install_core_with_a_reference()
-        # A local directory where upstream ships a file.
+    def block_the_reference(self) -> Path:
+        """Put a local directory where upstream ships a file, so a copy fails."""
         blocked = self.installed("references/guide.md")
         blocked.unlink()
         blocked.mkdir()
         (blocked / "keep.md").write_text("local\n")
-        self.add_system_skill("other")
+        return blocked
 
-        output = self.sync_output()
-        self.assertIn("Skill not updated: core", output)
+    def assert_copy_failed_and_sync_went_on(self, output: str) -> None:
+        self.assertIn("Skill copy failed: core", output)
         self.assertIn("1 failed", output)
         self.assertTrue((self.home / ".agents" / "skills" / "other").is_dir())
+
+    def test_a_skill_that_cannot_be_copied_does_not_stop_the_sync(self) -> None:
+        self.install_core_with_a_reference()
+        blocked = self.block_the_reference()
+        self.add_system_skill("other")
+
+        self.assert_copy_failed_and_sync_went_on(self.sync_output())
         self.assertEqual("local\n", (blocked / "keep.md").read_text())
+
+    def test_an_update_that_cannot_be_copied_does_not_stop_the_sync(self) -> None:
+        self.install_core_with_a_reference()
+        installed_sha = self.read_manifest()["skills"]["core"]["sha256"]
+        blocked = self.block_the_reference()
+        self.write_upstream_file(
+            "SKILL.md", "---\nname: core\ndescription: Changed\n---\n"
+        )
+        self.commit_upstream("change SKILL.md")
+        self.add_system_skill("other")
+
+        self.assert_copy_failed_and_sync_went_on(self.sync_output())
+        self.assertEqual(
+            installed_sha, self.read_manifest()["skills"]["core"]["sha256"]
+        )
+
+        # Once the obstacle is gone, the next sync completes the update.
+        (blocked / "keep.md").unlink()
+        blocked.rmdir()
+        self.run_sync()
+        self.assertIn("Changed", self.installed("SKILL.md").read_text())
+        self.assertEqual(
+            "version 1\n", self.installed("references/guide.md").read_text()
+        )
+        self.assertNotEqual(
+            installed_sha, self.read_manifest()["skills"]["core"]["sha256"]
+        )
+        self.assertNotIn("Skill updated", self.sync_output())
+
+    def test_a_forced_update_that_cannot_be_copied_does_not_stop_the_sync(self) -> None:
+        self.install_core_with_a_reference()
+        self.block_the_reference()
+        self.installed("SKILL.md").write_text("Local change\n")
+        self.add_system_skill("other")
+
+        self.assert_copy_failed_and_sync_went_on(self.sync_output("--force"))
+
+    def test_a_first_install_that_cannot_be_copied_does_not_stop_the_sync(self) -> None:
+        # A regular file sits where the skill directory belongs.
+        skills_dir = self.home / ".agents" / "skills"
+        skills_dir.mkdir(parents=True)
+        (skills_dir / "core").write_text("not a directory\n")
+        self.add_system_skill("other")
+
+        self.assert_copy_failed_and_sync_went_on(self.sync_output())
+        self.assertNotIn("core", self.read_manifest()["skills"])
+
+        (skills_dir / "core").unlink()
+        self.assertIn("Skill added: core", self.sync_output())
+
+    def test_a_folder_without_skill_md_that_cannot_be_copied_does_not_stop_the_sync(
+        self,
+    ) -> None:
+        # A directory sits where SKILL.md belongs.
+        self.installed("SKILL.md").mkdir(parents=True)
+        self.add_system_skill("other")
+
+        self.assert_copy_failed_and_sync_went_on(self.sync_output())
+        self.assertNotIn("core", self.read_manifest()["skills"])
 
     def test_optional_skill_gets_a_change_outside_skill_md(self) -> None:
         reference = (
@@ -746,6 +811,57 @@ class SkillCategoryIntegrationTest(unittest.TestCase):
             "version 1\n", self.installed("references/guide.md").read_text()
         )
         self.assertNotIn("Skill updated", self.sync_output())
+
+    def test_a_symlink_that_becomes_a_file_with_the_same_content_is_replaced(
+        self,
+    ) -> None:
+        self.upstream_core("references").mkdir()
+        self.upstream_core("references/alias.md").symlink_to("guide.md")
+        self.install_core_with_a_reference()
+
+        self.upstream_core("references/alias.md").unlink()
+        self.write_upstream_file("references/alias.md", "version 1\n")
+        self.commit_upstream("turn the symlink into a copy of its target")
+
+        self.assertIn("Skill updated: core", self.sync_output())
+        self.assertFalse(self.installed("references/alias.md").is_symlink())
+        self.assertEqual(
+            "version 1\n", self.installed("references/alias.md").read_text()
+        )
+        self.assertNotIn("Skill updated", self.sync_output())
+
+    def test_sync_replaces_a_symlinked_folder_without_writing_into_it(self) -> None:
+        self.install_core_with_a_reference()
+        # The user replaced a folder of the skill with a link to one of theirs.
+        own_folder = self.home / "own"
+        own_folder.mkdir()
+        (own_folder / "guide.md").write_text("own\n")
+        self.installed("references/guide.md").unlink()
+        self.installed("references").rmdir()
+        self.installed("references").symlink_to(own_folder)
+
+        self.assertIn("Skill updated: core", self.sync_output())
+        self.assertEqual("own\n", (own_folder / "guide.md").read_text())
+        self.assertFalse(self.installed("references").is_symlink())
+        self.assertEqual(
+            "version 1\n", self.installed("references/guide.md").read_text()
+        )
+        self.assertNotIn("Skill updated", self.sync_output())
+
+    def test_a_symlink_that_cannot_be_removed_is_not_written_through(self) -> None:
+        self.install_core_with_a_reference()
+        own_file = self.home / "own.md"
+        own_file.write_text("own\n")
+        self.installed("references/guide.md").unlink()
+        self.installed("references/guide.md").symlink_to(own_file)
+        # A read-only folder keeps the link from being removed. Root ignores
+        # the mode and replaces the link, which leaves the file alone as well.
+        references = self.installed("references")
+        references.chmod(0o555)
+        self.addCleanup(references.chmod, 0o755)
+
+        self.run_sync()
+        self.assertEqual("own\n", own_file.read_text())
 
 
 if __name__ == "__main__":
