@@ -290,6 +290,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Shells that start without `LANG`, such as Herdr or tmux panes started over SSH, get a UTF-8 locale (`C.UTF-8` on Linux, `en_US.UTF-8` on macOS) instead of running in the C locale
+- The starship prompt shows the operating system icon again instead of a blank space at the start of the line
 - `sjust shell-enable` recognizes an existing Sparkdock block that uses another path, such as `/opt/sparkdock`, and no longer offers to add a second one
 - `sjust shell-disable` reports a hand-written Sparkdock block and how to remove it, instead of saying Sparkdock is not enabled, and removes a block written by `shell-enable` at any path
 - `sf-harness-agent-workspaces` accepts a root reached through a symlink and treats paths through symlinks to the root as the root
