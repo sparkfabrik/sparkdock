@@ -224,8 +224,9 @@ get_source_commit() (
 # --- Skill sync ---
 
 # True when every file the upstream skill ships is installed with the same
-# content and executable bit. A file that exists only in the install is
-# ignored, so one that a tool or the user added never counts as a difference.
+# content and executable bit, and every symlink it ships with the same target.
+# A file that exists only in the install is ignored, so one that a tool or the
+# user added never counts as a difference.
 # Args: <source_dir> <target_dir>
 skill_matches_upstream() {
     local source_dir="${1%/}"
@@ -242,12 +243,19 @@ skill_matches_upstream() {
         fi
     done < <(LC_ALL=C diff -rq "${source_dir}" "${target_dir}" 2>&1 || true)
 
-    # diff matches file names exactly and does not compare file modes. When it
-    # reports a difference, each upstream file is compared by its own path, so
-    # a file that upstream renamed only in case still matches on a file system
-    # that ignores case.
+    # diff matches file names exactly, follows symlinks and does not compare
+    # file modes. When it reports a difference, each upstream file is compared
+    # by its own path, so a file that upstream renamed only in case still
+    # matches on a file system that ignores case.
     while IFS= read -r -d '' source_file; do
         target_file="${target_dir}/${source_file#"${source_dir}"/}"
+        if [[ -L "${source_file}" ]]; then
+            # A symlink matches when the installed one has the same target.
+            if [[ ! -L "${target_file}" || "$(readlink "${source_file}")" != "$(readlink "${target_file}")" ]]; then
+                return 1
+            fi
+            continue
+        fi
         if [[ "${compare_each_file}" == true ]] && ! cmp -s "${source_file}" "${target_file}"; then
             return 1
         fi
@@ -256,16 +264,33 @@ skill_matches_upstream() {
         elif [[ -x "${target_file}" ]]; then
             return 1
         fi
-    done < <(find "${source_dir}" -type f -print0)
+    done < <(find "${source_dir}" \( -type f -o -type l \) -print0)
 
     return 0
 }
 
-# Copy the upstream skill over the installed one, dotfiles and file modes
-# included. Nothing is removed: a file that upstream stopped shipping stays.
+# Copy the upstream skill over the installed one, dotfiles, symlinks and file
+# modes included. Nothing else is removed: a file that upstream stopped
+# shipping stays.
 # Args: <source_dir> <target_dir>
 install_skill_files() {
-    cp -Rp "${1%/}/." "${2%/}/"
+    local source_dir="${1%/}"
+    local target_dir="${2%/}"
+    local source_entry target_entry
+
+    # cp writes through an installed symlink, into the file it points to, and
+    # cannot always put a symlink where a file is. Make room first: remove an
+    # installed symlink at a path upstream ships, and a file that upstream now
+    # ships as a symlink. find lists a directory before its content, so a
+    # symlinked directory is removed before anything inside it is looked at.
+    while IFS= read -r -d '' source_entry; do
+        target_entry="${target_dir}/${source_entry#"${source_dir}"/}"
+        if [[ -L "${target_entry}" ]] || [[ -L "${source_entry}" && -f "${target_entry}" ]]; then
+            rm -f "${target_entry}"
+        fi
+    done < <(find "${source_dir}" -mindepth 1 -print0)
+
+    cp -Rp "${source_dir}/." "${target_dir}/"
 }
 
 # Sync a single skill from cache to target.

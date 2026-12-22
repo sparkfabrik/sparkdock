@@ -690,6 +690,63 @@ class SkillCategoryIntegrationTest(unittest.TestCase):
             "version 1\n", self.installed("references/GUIDE.md").read_text()
         )
 
+    def upstream_core(self, relative_path: str) -> Path:
+        return self.upstream / "skills" / "system" / "core" / relative_path
+
+    def test_sync_installs_a_new_and_a_retargeted_symlink(self) -> None:
+        self.write_upstream_file("references/other.md", "other\n")
+        self.install_core_with_a_reference()
+
+        self.upstream_core("references/alias.md").symlink_to("guide.md")
+        self.upstream_core("docs").symlink_to("references")
+        self.commit_upstream("add symlinks only")
+        self.assertIn("Skill updated: core", self.sync_output())
+        self.assertEqual("guide.md", os.readlink(self.installed("references/alias.md")))
+        self.assertEqual("references", os.readlink(self.installed("docs")))
+        self.assertNotIn("Skill updated", self.sync_output())
+
+        self.upstream_core("references/alias.md").unlink()
+        self.upstream_core("references/alias.md").symlink_to("other.md")
+        self.commit_upstream("retarget a symlink only")
+        self.assertIn("Skill updated: core", self.sync_output())
+        self.assertEqual("other.md", os.readlink(self.installed("references/alias.md")))
+        self.assertNotIn("Skill updated", self.sync_output())
+
+    def test_a_symlink_that_becomes_a_file_does_not_overwrite_its_target(self) -> None:
+        self.upstream_core("references").mkdir()
+        self.upstream_core("references/alias.md").symlink_to("guide.md")
+        self.install_core_with_a_reference()
+
+        self.upstream_core("references/alias.md").unlink()
+        self.write_upstream_file("references/alias.md", "a file now\n")
+        self.commit_upstream("turn the symlink into a file")
+
+        self.assertIn("Skill updated: core", self.sync_output())
+        self.assertFalse(self.installed("references/alias.md").is_symlink())
+        self.assertEqual(
+            "a file now\n", self.installed("references/alias.md").read_text()
+        )
+        self.assertEqual(
+            "version 1\n", self.installed("references/guide.md").read_text()
+        )
+        self.assertNotIn("Skill updated", self.sync_output())
+
+    def test_sync_does_not_write_through_a_symlink_in_the_install(self) -> None:
+        self.install_core_with_a_reference()
+        # The user replaced a file of the skill with a link to a file of theirs.
+        own_file = self.home / "own.md"
+        own_file.write_text("own\n")
+        self.installed("references/guide.md").unlink()
+        self.installed("references/guide.md").symlink_to(own_file)
+
+        self.assertIn("Skill updated: core", self.sync_output())
+        self.assertEqual("own\n", own_file.read_text())
+        self.assertFalse(self.installed("references/guide.md").is_symlink())
+        self.assertEqual(
+            "version 1\n", self.installed("references/guide.md").read_text()
+        )
+        self.assertNotIn("Skill updated", self.sync_output())
+
 
 if __name__ == "__main__":
     unittest.main()
