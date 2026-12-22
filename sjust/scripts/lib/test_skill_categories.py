@@ -863,6 +863,92 @@ class SkillCategoryIntegrationTest(unittest.TestCase):
         self.run_sync()
         self.assertEqual("own\n", own_file.read_text())
 
+    def manifest_entries_of(self, name: str) -> list[str]:
+        """Return every manifest entry that holds the skill, as section/key."""
+        manifest = self.read_manifest()
+        found = [f"skills/{name}"] if name in manifest.get("skills", {}) else []
+        found += [
+            f"optional_skills/{key}"
+            for key in sorted(manifest.get("optional_skills", {}))
+            if key.split("/")[-1] == name
+        ]
+        return found
+
+    def test_a_moved_skill_stays_managed_when_its_copy_fails(self) -> None:
+        self.install_core_with_a_reference()
+        self.run_sync("category", "enable", "angular")
+        self.block_the_reference()
+        self.add_system_skill("other")
+        self.relocate_skill("core", "system", "angular")
+
+        self.assert_copy_failed_and_sync_went_on(self.sync_output())
+        self.assertEqual(
+            ["optional_skills/angular/core"], self.manifest_entries_of("core")
+        )
+
+    def test_a_moved_skill_keeps_its_owner_when_its_forced_copy_fails(self) -> None:
+        self.install_core_with_a_reference()
+        self.run_sync("category", "enable", "angular")
+        blocked = self.block_the_reference()
+        self.installed("SKILL.md").write_text("Local change\n")
+        self.add_system_skill("other")
+        self.relocate_skill("core", "system", "angular")
+
+        self.assert_copy_failed_and_sync_went_on(self.sync_output("--force"))
+        self.assertEqual(["skills/core"], self.manifest_entries_of("core"))
+
+        # Once the copy works, the ownership moves.
+        (blocked / "keep.md").unlink()
+        blocked.rmdir()
+        self.run_sync("--force")
+        self.assertEqual(
+            ["optional_skills/angular/core"], self.manifest_entries_of("core")
+        )
+        self.assertEqual(
+            "version 1\n", self.installed("references/guide.md").read_text()
+        )
+
+    def test_a_skill_moved_to_system_keeps_its_owner_when_its_forced_copy_fails(
+        self,
+    ) -> None:
+        skills_dir = self.home / ".agents" / "skills"
+        upstream_guide = (
+            self.upstream / "skills" / "angular" / "angular-developer" / "guide.md"
+        )
+        upstream_guide.write_text("version 1\n")
+        self.commit_upstream("add a reference to an optional skill")
+        self.run_sync("category", "enable", "angular")
+        # A local directory where upstream ships a file, and a local change.
+        blocked = skills_dir / "angular-developer" / "guide.md"
+        blocked.unlink()
+        blocked.mkdir()
+        (skills_dir / "angular-developer" / "SKILL.md").write_text("Local change\n")
+        self.relocate_skill("angular-developer", "angular", "system")
+
+        output = self.sync_output("--force")
+        self.assertIn("Skill copy failed: angular-developer", output)
+        self.assertEqual(
+            ["optional_skills/angular/angular-developer"],
+            self.manifest_entries_of("angular-developer"),
+        )
+
+        blocked.rmdir()
+        self.run_sync("--force")
+        self.assertEqual(
+            ["skills/angular-developer"], self.manifest_entries_of("angular-developer")
+        )
+
+    def test_a_skill_without_a_manifest_entry_is_registered_when_its_copy_fails(
+        self,
+    ) -> None:
+        self.install_core_with_a_reference()
+        (self.home / ".cache" / "sparkdock" / "sf-skills-manifest.json").unlink()
+        self.block_the_reference()
+        self.add_system_skill("other")
+
+        self.assert_copy_failed_and_sync_went_on(self.sync_output())
+        self.assertEqual(["skills/core"], self.manifest_entries_of("core"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -71,6 +71,8 @@ SKILLS_ADDED=0
 SKILLS_UPDATED=0
 SKILLS_SKIPPED=0
 SKILLS_FAILED=0
+# Names of the skills whose copy failed in this run.
+declare -A SKILLS_FAILED_NAMES=()
 SKILLS_UNCHANGED=0
 SKILLS_REMOVED=0
 SKILLS_ORPHAN_SKIPPED=0
@@ -315,8 +317,36 @@ copy_skill() {
         return 0
     fi
     SKILLS_FAILED=$((SKILLS_FAILED + 1))
+    SKILLS_FAILED_NAMES["$1"]=1
     log_warn "Skill copy failed: $1 (see the error above)"
     return 1
+}
+
+# True when the copy of a skill failed in this run and the given manifest
+# entry is the only one that holds it. Removing that entry to move the
+# ownership of the skill would leave an installed skill without any entry, so
+# the move waits for a sync that copies the skill.
+# Args: <name> <section of the entry> <key of the entry>
+skill_keeps_its_owner() {
+    local skill_name="$1"
+    local section="$2"
+    local manifest_key="$3"
+    local other_key
+
+    [[ -n "${SKILLS_FAILED_NAMES[${skill_name}]+_}" ]] || return 1
+
+    if [[ "${section}" != "skills" ]] && [[ -n "$(manifest_get_sha "skills" "${skill_name}")" ]]; then
+        return 1
+    fi
+    while IFS= read -r other_key; do
+        [[ "${other_key#*/}" == "${skill_name}" ]] || continue
+        if [[ "${section}" == "${OPTIONAL_SKILLS_MANIFEST_SECTION}" && "${other_key}" == "${manifest_key}" ]]; then
+            continue
+        fi
+        return 1
+    done < <(manifest_list_keys "${OPTIONAL_SKILLS_MANIFEST_SECTION}")
+
+    return 0
 }
 
 # Sync a single skill from cache to target.
@@ -356,11 +386,13 @@ sync_skill() {
         # directory that is a symlink is someone's own copy, such as a checkout
         # under development: its other files are left alone.
         if [[ "${source_sha}" = "${installed_sha}" ]]; then
+            # Ensure the manifest entry exists before anything can fail, so the
+            # skill is managed whatever happens to the copy below.
+            if [[ -z "${manifest_sha}" ]]; then
+                manifest_set "${manifest_section}" "${manifest_key}" "${source_sha}" "${source_commit}"
+            fi
+
             if [[ -L "${target_dir}" ]] || skill_matches_upstream "${source_dir}" "${target_dir}"; then
-                # Nothing to do (but ensure manifest exists)
-                if [[ -z "${manifest_sha}" ]]; then
-                    manifest_set "${manifest_section}" "${manifest_key}" "${source_sha}" "${source_commit}"
-                fi
                 SKILLS_UNCHANGED=$((SKILLS_UNCHANGED + 1))
                 return
             fi
@@ -1086,6 +1118,10 @@ cleanup_orphan_skills() {
         # The skill moved from system to an enabled optional category. Transfer
         # ownership without removing the shared flat install target.
         if [[ -n "${ACTIVE_OPTIONAL_SKILL_NAMES[${skill_name}]+_}" ]]; then
+            if skill_keeps_its_owner "${skill_name}" "skills" "${skill_name}"; then
+                log_info "Skill ownership stays with system until its copy succeeds: ${skill_name}"
+                continue
+            fi
             manifest_remove "skills" "${skill_name}"
             log_info "Skill ownership moved from system: ${skill_name}"
             continue
@@ -1150,6 +1186,10 @@ cleanup_optional_skills() {
         # Another active category or system now owns this flat target.
         if [[ -n "${ACTIVE_OPTIONAL_SKILL_NAMES[${skill_name}]+_}" ]] || \
            [[ -f "${CACHE_DIR}/${SYSTEM_SKILLS_SUBDIR}/${skill_name}/SKILL.md" ]]; then
+            if skill_keeps_its_owner "${skill_name}" "${OPTIONAL_SKILLS_MANIFEST_SECTION}" "${manifest_key}"; then
+                log_info "Skill ownership stays with ${category} until its copy succeeds: ${skill_name}"
+                continue
+            fi
             manifest_remove "${OPTIONAL_SKILLS_MANIFEST_SECTION}" "${manifest_key}"
             log_info "Skill ownership moved from ${category}: ${skill_name}"
             continue
