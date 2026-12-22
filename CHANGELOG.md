@@ -166,6 +166,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** `sjust sf-harness-sync` and provisioning overwrite a local edit to any file of a skill other than `SKILL.md`, also when upstream did not change that file; a skill with a locally modified `SKILL.md` is still left alone
 - `sjust sf-harness-sync` and provisioning no longer stop when a skill cannot be copied: the skill counts as `failed` in the summary and the other skills are still synced
 - **Breaking:** Remote Login on macOS accepts SSH keys only once `~/.ssh/authorized_keys` has a key, and refuses root login on every Mac (tag `ssh-hardening`); add the key of each device that still logs in with a password, or override it in `/etc/ssh/sshd_config.d/000-local.conf`
 - Personal shell settings move to `~/.config/spark/shell/custom.zsh` and drop-in snippets to `~/.config/spark/shell/custom.d/*.zsh`; `~/.config/spark/shell.zsh` and `~/.config/spark/shell.d/*.zsh` still load
