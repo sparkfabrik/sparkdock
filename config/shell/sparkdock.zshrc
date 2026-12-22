@@ -14,7 +14,7 @@ SPARKDOCK_SHELL_DIR="${SPARKDOCK_SHELL_SOURCE:A:h}"
 # A shell that is not a login shell, such as a Herdr or tmux pane started over SSH on
 # Linux, can start without LANG and run in the C locale, which breaks UTF-8 prompts and
 # completion. Default to a UTF-8 locale that exists on each system.
-if [[ -z "${LANG}" ]]; then
+if [[ -z "${LANG:-}" ]]; then
   if [[ "${OSTYPE}" == darwin* ]]; then
     export LANG=en_US.UTF-8
   else
