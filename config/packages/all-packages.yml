@@ -2,6 +2,7 @@ taps:
   - asmvik/formulae
   - netbirdio/tap
   - owenthereal/upterm
+  - paolomainardi/tap
 
 # Cloud Tools, Applications, and Fonts
 cask_packages:
@@ -97,6 +98,7 @@ homebrew_packages:
   - glab
   - rtk
   - herdr
+  - paolomainardi/tap/birdcp
   - "node"
   - "php@8.2"
   - golang
