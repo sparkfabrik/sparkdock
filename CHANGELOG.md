@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added `dust`, which shows which directories take the most disk space
 - The Sparkdock shell completes `birdcp` with Tab when Homebrew or pacman did not install its completion
 - Added `birdcp`, which copies files between your own NetBird devices. Run `birdcp login` and `birdcp service install` once to set it up
 - Added `sparkdock-aliases`, which lists the shell aliases and functions Sparkdock defines, and `~/.config/spark/shell/disabled-aliases`, which turns off the ones named in it

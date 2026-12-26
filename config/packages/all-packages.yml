@@ -69,6 +69,7 @@ homebrew_packages:
   - bc
   - gum
   - btop
+  - dust
   - fastfetch
   - fd
   - gnupg
