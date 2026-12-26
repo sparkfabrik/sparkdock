@@ -26,3 +26,9 @@ if command_exists openspec; then
     openspec completion generate zsh > "${_openspec_completion_file}" 2>/dev/null || rm -f "${_openspec_completion_file}"
   fi
 fi
+
+# birdcp: Homebrew and pacman install its completion. Load it here only for a
+# birdcp from elsewhere. No file is written, so it always matches the binary.
+if command_exists birdcp && (( ! ${+_comps[birdcp]} )); then
+  source <(birdcp completion zsh 2>/dev/null)
+fi

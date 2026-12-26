@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The Sparkdock shell completes `birdcp` with Tab when Homebrew or pacman did not install its completion
 - Added `birdcp`, which copies files between your own NetBird devices. Run `birdcp login` and `birdcp service install` once to set it up
 - Added `sparkdock-aliases`, which lists the shell aliases and functions Sparkdock defines, and `~/.config/spark/shell/disabled-aliases`, which turns off the ones named in it
 - The Sparkdock menu bar icon shows Claude Code usage for the 5-hour session and the 7-day limit in its tooltip, and next to the icon from 80%, such as `5h 84%`
