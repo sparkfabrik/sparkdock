@@ -101,10 +101,13 @@ class HarnessAutoSyncTest(SkillFilesFixture):
         self.assertEqual(1, self.run_raw(CHECK_SCRIPT, "agents").returncode)
 
     def test_a_broken_cache_is_a_failure_not_offline(self) -> None:
-        self.publish("changed\n")
-        (self.cache / "agent-skills" / ".git" / "index.lock").touch()
-        self.assertEqual(1, self.run_raw(SYNC_SCRIPT, "--auto").returncode)
-        self.assertEqual("failed", self.record()["last_run"]["result"])
+        for name in ("index.lock", "refs/remotes/origin/main.lock"):
+            self.publish(name)
+            lock = self.cache / "agent-skills" / ".git" / name
+            lock.touch()
+            self.assertEqual(1, self.run_raw(SYNC_SCRIPT, "--auto").returncode)
+            self.assertEqual("failed", self.record()["last_run"]["result"])
+            lock.unlink()
         self.assertIn("Last check:", self.run_script(STATUS_SCRIPT))
 
     def test_status_leaves_the_cache_alone_during_a_sync(self) -> None:

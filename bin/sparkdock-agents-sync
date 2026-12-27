@@ -209,7 +209,11 @@ sync_repo() (
             git remote set-url origin "${UPSTREAM_REPO}"
         fi
         run_with_spinner "Updating cached repository..." \
-            git -c gc.auto=0 -c maintenance.auto=false fetch origin -q || exit 3
+            git -c gc.auto=0 -c maintenance.auto=false fetch origin -q || {
+            # A broken cache also fails here, and must not read as offline.
+            git ls-remote origin HEAD >/dev/null 2>&1 && exit 1
+            exit 3
+        }
         local default_branch
         default_branch=$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's@^refs/remotes/origin/@@' || echo "main")
         git reset --hard "origin/${default_branch}" -q || exit 1
