@@ -16,7 +16,9 @@ STATUS_SCRIPT = REPO_ROOT / "bin" / "sparkdock-agents-status"
 ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
-class SkillFilesTest(unittest.TestCase):
+class SkillFilesFixture(unittest.TestCase):
+    """A home directory with one synced skill, and the upstream it came from."""
+
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -68,6 +70,8 @@ class SkillFilesTest(unittest.TestCase):
     def sync(self, *arguments: str) -> str:
         return self.run_script(SYNC_SCRIPT, *arguments)
 
+
+class SkillFilesTest(SkillFilesFixture):
     def make_legacy_manifest(self) -> None:
         data = json.loads(self.manifest.read_text())
         del data["skills"]["core"]["files"]

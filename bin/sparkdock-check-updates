@@ -153,7 +153,12 @@ check_skills_updates() (
     default_branch_name=$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's@^refs/remotes/origin/@@' || echo "main")
 
     local local_rev remote_rev
-    local_rev=$(git rev-parse HEAD)
+    # The cache can be ahead of what is installed: a status check updates it, and a
+    # sync can stop halfway. Compare the commit of the last completed sync.
+    local_rev=$(python3 "${SCRIPT_DIR}/common/harness_sync.py" last-commit 2>/dev/null || true)
+    if [[ -z "${local_rev}" ]]; then
+        local_rev=$(git rev-parse HEAD)
+    fi
     remote_rev=$(git rev-parse "origin/${default_branch_name}" 2>/dev/null || echo "")
 
     if [[ -z "${remote_rev}" ]]; then
