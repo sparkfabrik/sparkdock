@@ -158,6 +158,13 @@ resolve_managed_status() {
     echo "up to date"
 }
 
+# Determine the status of a managed skill by comparing every file it holds.
+# Args: <manifest_section> <manifest_key> <installed_dir> <upstream_dir>
+#   upstream_dir may be empty if unavailable.
+resolve_skill_status() {
+    python3 "${SCRIPT_DIR}/common/skill_files.py" status "$4" "$3" "${MANIFEST_PATH}" "$1" "$2"
+}
+
 # Render a tab-delimited table using gum table (with fallback to column).
 # Workaround: gum v0.17.0 has a bug (charmbracelet/gum#833) where --print mode
 # applies bold styling to the first data row (selected-row state leaks).
@@ -209,7 +216,7 @@ get_category_health() {
     local has_missing=false
     local has_modified=false
     local has_update=false
-    local skill_dir skill_name manifest_key manifest_sha installed_sha upstream_sha target_file
+    local skill_dir skill_name manifest_key manifest_sha skill_status target_file
 
     if [[ "${state}" == "disabled" ]]; then
         local optional_keys
@@ -220,9 +227,8 @@ get_category_health() {
             target_file="${SKILLS_DIR}/${skill_name}/SKILL.md"
             [[ -f "${target_file}" ]] || continue
             installed=$((installed + 1))
-            manifest_sha="$(get_manifest_sha "${OPTIONAL_SKILLS_MANIFEST_SECTION}" "${manifest_key}")"
-            installed_sha="$(compute_sha256 "${target_file}")"
-            [[ "${manifest_sha}" != "${installed_sha}" ]] && has_modified=true
+            skill_status="$(resolve_skill_status "${OPTIONAL_SKILLS_MANIFEST_SECTION}" "${manifest_key}" "${target_file%/*}" "")"
+            [[ "${skill_status}" == "locally modified" ]] && has_modified=true
         done <<< "${optional_keys}"
 
         CATEGORY_INSTALLED="${installed}/${total}"
@@ -254,14 +260,9 @@ get_category_health() {
         fi
 
         installed=$((installed + 1))
-        installed_sha="$(compute_sha256 "${target_file}")"
-        if [[ "${manifest_sha}" != "${installed_sha}" ]]; then
-            has_modified=true
-            continue
-        fi
-
-        upstream_sha="$(compute_sha256 "${skill_dir}/SKILL.md")"
-        [[ "${upstream_sha}" != "${installed_sha}" ]] && has_update=true
+        skill_status="$(resolve_skill_status "${manifest_section}" "${manifest_key}" "${target_file%/*}" "${skill_dir}")"
+        [[ "${skill_status}" == "locally modified" ]] && has_modified=true
+        [[ "${skill_status}" == "update available" ]] && has_update=true
     done
 
     CATEGORY_INSTALLED="${installed}/${total}"
@@ -499,7 +500,7 @@ if [[ -d "${SKILLS_DIR}" ]]; then
             done
 
             [[ "${CACHE_AVAILABLE}" != "true" || ! -f "${upstream_file}" ]] && upstream_file=""
-            status=$(resolve_managed_status "${manifest_section}" "${manifest_key}" "${skill_dir}/SKILL.md" "${upstream_file}")
+            status=$(resolve_skill_status "${manifest_section}" "${manifest_key}" "${skill_dir}" "${upstream_file%/SKILL.md}")
             if [[ "${skill_group}" != "system" ]] && [[ -z "${ENABLED_SKILL_CATEGORIES[${skill_group}]+_}" ]]; then
                 status="preserved conflict"
             fi

@@ -222,7 +222,7 @@ get_source_commit() (
 
 # --- Skill sync ---
 
-# Sync a single skill from cache to target.
+# Sync a single skill from cache to target, comparing every file of the skill.
 # Args: <name> <source_dir> <manifest_section> <manifest_key>
 sync_skill() {
     local skill_name="$1"
@@ -230,68 +230,44 @@ sync_skill() {
     local manifest_section="$3"
     local manifest_key="$4"
     local target_dir="${SKILLS_TARGET_DIR}/${skill_name}"
-    local source_skill_md="${source_dir}/SKILL.md"
-    local target_skill_md="${target_dir}/SKILL.md"
-    local source_commit
+    local source_commit result
     source_commit="$(get_source_commit)"
 
-    local source_sha
-    source_sha="$(compute_sha256 "${source_skill_md}")"
+    local arguments=(sync "${source_dir}" "${target_dir}" "${MANIFEST_PATH}"
+        "${manifest_section}" "${manifest_key}" "${source_commit}")
+    [[ "${FORCE}" == true ]] && arguments+=(--force)
+    result="$(python3 "${SCRIPT_DIR}/common/skill_files.py" "${arguments[@]}")"
 
-    # New skill — doesn't exist in target yet
-    if [[ ! -d "${target_dir}" ]]; then
-        mkdir -p "${target_dir}"
-        cp -R "${source_dir}/"* "${target_dir}/"
-        manifest_set "${manifest_section}" "${manifest_key}" "${source_sha}" "${source_commit}"
-        SKILLS_ADDED=$((SKILLS_ADDED + 1))
-        log_success "Skill added: ${skill_name}"
-        return
-    fi
-
-    # Existing skill — check for conflicts
-    if [[ -f "${target_skill_md}" ]]; then
-        local installed_sha
-        installed_sha="$(compute_sha256 "${target_skill_md}")"
-        local manifest_sha
-        manifest_sha="$(manifest_get_sha "${manifest_section}" "${manifest_key}")"
-
-        # If source matches installed, nothing to do (but ensure manifest exists)
-        if [[ "${source_sha}" = "${installed_sha}" ]]; then
-            if [[ -z "${manifest_sha}" ]]; then
-                manifest_set "${manifest_section}" "${manifest_key}" "${source_sha}" "${source_commit}"
-            fi
-            SKILLS_UNCHANGED=$((SKILLS_UNCHANGED + 1))
-            return
-        fi
-
-        # If manifest SHA matches installed SHA, safe to update (user hasn't modified)
-        if [[ -n "${manifest_sha}" ]] && [[ "${manifest_sha}" = "${installed_sha}" ]]; then
-            cp -R "${source_dir}/"* "${target_dir}/"
-            manifest_set "${manifest_section}" "${manifest_key}" "${source_sha}" "${source_commit}"
+    case "${result}" in
+        added)
+            SKILLS_ADDED=$((SKILLS_ADDED + 1))
+            log_success "Skill added: ${skill_name}"
+            ;;
+        updated)
             SKILLS_UPDATED=$((SKILLS_UPDATED + 1))
             log_success "Skill updated: ${skill_name}"
-            return
-        fi
-
-        # Conflict: user has modified the skill
-        if [[ "${FORCE}" = true ]]; then
-            cp -R "${source_dir}/"* "${target_dir}/"
-            manifest_set "${manifest_section}" "${manifest_key}" "${source_sha}" "${source_commit}"
+            ;;
+        forced)
             SKILLS_UPDATED=$((SKILLS_UPDATED + 1))
             log_warn "Skill force-updated: ${skill_name} (local modifications overwritten)"
-            return
-        else
+            ;;
+        unchanged)
+            SKILLS_UNCHANGED=$((SKILLS_UNCHANGED + 1))
+            ;;
+        skipped)
             SKILLS_SKIPPED=$((SKILLS_SKIPPED + 1))
             log_warn "Skill skipped: ${skill_name} (locally modified — use --force to overwrite)"
-            return
-        fi
-    fi
+            ;;
+    esac
+}
 
-    # Target directory exists but no SKILL.md — treat as new
-    cp -R "${source_dir}/"* "${target_dir}/"
-    manifest_set "${manifest_section}" "${manifest_key}" "${source_sha}" "${source_commit}"
-    SKILLS_ADDED=$((SKILLS_ADDED + 1))
-    log_success "Skill added: ${skill_name}"
+# Succeed when any file of an installed skill was modified locally.
+# Args: <name> <manifest_section> <manifest_key>
+skill_is_locally_modified() {
+    local result
+    result="$(python3 "${SCRIPT_DIR}/common/skill_files.py" status "" \
+        "${SKILLS_TARGET_DIR}/$1" "${MANIFEST_PATH}" "$2" "$3")"
+    [[ "${result}" == "locally modified" ]]
 }
 
 # Sync all skills from the upstream cache.
@@ -355,11 +331,7 @@ handle_relocated_skill() {
     local target_dir="${SKILLS_TARGET_DIR}/${skill_name}"
 
     if [[ -f "${target_dir}/SKILL.md" ]]; then
-        local installed_sha manifest_sha
-        installed_sha="$(compute_sha256 "${target_dir}/SKILL.md")"
-        manifest_sha="$(manifest_get_sha "skills" "${skill_name}")"
-
-        if [[ -n "${manifest_sha}" ]] && [[ "${manifest_sha}" != "${installed_sha}" ]] && [[ "${FORCE}" != true ]]; then
+        if [[ "${FORCE}" != true ]] && skill_is_locally_modified "${skill_name}" "skills" "${skill_name}"; then
             SKILLS_RELOCATION_SKIPPED=$((SKILLS_RELOCATION_SKIPPED + 1))
             RELOCATED_INTO_CATEGORY["${category}"]=1
             log_warn "Skill moved to the ${category} category and is locally modified, so it was kept: ${skill_name}"
@@ -995,11 +967,7 @@ cleanup_orphan_skills() {
 
         # Check if user has locally modified the orphaned skill
         if [[ -f "${target_dir}/SKILL.md" ]]; then
-            local installed_sha manifest_sha
-            installed_sha="$(compute_sha256 "${target_dir}/SKILL.md")"
-            manifest_sha="$(manifest_get_sha "skills" "${skill_name}")"
-
-            if [[ -n "${manifest_sha}" ]] && [[ "${manifest_sha}" != "${installed_sha}" ]] && [[ "${FORCE}" != true ]]; then
+            if [[ "${FORCE}" != true ]] && skill_is_locally_modified "${skill_name}" "skills" "${skill_name}"; then
                 SKILLS_ORPHAN_SKIPPED=$((SKILLS_ORPHAN_SKIPPED + 1))
                 log_warn "Orphan skipped: ${skill_name} (locally modified — use --force to remove)"
                 continue
@@ -1049,11 +1017,7 @@ cleanup_optional_skills() {
 
         target_dir="${SKILLS_TARGET_DIR}/${skill_name}"
         if [[ -f "${target_dir}/SKILL.md" ]]; then
-            local installed_sha manifest_sha
-            installed_sha="$(compute_sha256 "${target_dir}/SKILL.md")"
-            manifest_sha="$(manifest_get_sha "${OPTIONAL_SKILLS_MANIFEST_SECTION}" "${manifest_key}")"
-
-            if [[ -n "${manifest_sha}" ]] && [[ "${manifest_sha}" != "${installed_sha}" ]] && [[ "${FORCE}" != true ]]; then
+            if [[ "${FORCE}" != true ]] && skill_is_locally_modified "${skill_name}" "${OPTIONAL_SKILLS_MANIFEST_SECTION}" "${manifest_key}"; then
                 SKILLS_ORPHAN_SKIPPED=$((SKILLS_ORPHAN_SKIPPED + 1))
                 log_warn "Category removal skipped: ${category}/${skill_name} (locally modified — use --force to remove)"
                 continue

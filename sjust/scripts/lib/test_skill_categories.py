@@ -504,7 +504,9 @@ class SkillCategoryIntegrationTest(unittest.TestCase):
 
         manifest = self.read_manifest()
         self.assertEqual(3, manifest["version"])
-        self.assertEqual(system_entry, manifest["skills"]["core"])
+        migrated = dict(manifest["skills"]["core"])
+        self.assertEqual({"SKILL.md"}, set(migrated.pop("files")))
+        self.assertEqual(system_entry, migrated)
         self.assertEqual(
             ["angular/angular-developer", "angular/angular-new-app"],
             sorted(manifest["optional_skills"]),
