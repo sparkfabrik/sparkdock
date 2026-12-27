@@ -261,13 +261,14 @@ sync_skill() {
     esac
 }
 
-# Succeed when any file of an installed skill was modified locally.
+# Succeed when removing an installed skill would lose local work. A check that fails
+# counts as local work, because the caller deletes the skill otherwise.
 # Args: <name> <manifest_section> <manifest_key>
-skill_is_locally_modified() {
+skill_has_local_work() {
     local result
-    result="$(python3 "${SCRIPT_DIR}/common/skill_files.py" status "" \
-        "${SKILLS_TARGET_DIR}/$1" "${MANIFEST_PATH}" "$2" "$3")"
-    [[ "${result}" == "locally modified" ]]
+    result="$(python3 "${SCRIPT_DIR}/common/skill_files.py" removal \
+        "${SKILLS_TARGET_DIR}/$1" "${MANIFEST_PATH}" "$2" "$3")" || return 0
+    [[ "${result}" != "remove" ]]
 }
 
 # Sync all skills from the upstream cache.
@@ -330,8 +331,8 @@ handle_relocated_skill() {
     local category="$2"
     local target_dir="${SKILLS_TARGET_DIR}/${skill_name}"
 
-    if [[ -f "${target_dir}/SKILL.md" ]]; then
-        if [[ "${FORCE}" != true ]] && skill_is_locally_modified "${skill_name}" "skills" "${skill_name}"; then
+    if [[ -d "${target_dir}" ]]; then
+        if [[ "${FORCE}" != true ]] && skill_has_local_work "${skill_name}" "skills" "${skill_name}"; then
             SKILLS_RELOCATION_SKIPPED=$((SKILLS_RELOCATION_SKIPPED + 1))
             RELOCATED_INTO_CATEGORY["${category}"]=1
             log_warn "Skill moved to the ${category} category and is locally modified, so it was kept: ${skill_name}"
@@ -966,8 +967,8 @@ cleanup_orphan_skills() {
         local target_dir="${SKILLS_TARGET_DIR}/${skill_name}"
 
         # Check if user has locally modified the orphaned skill
-        if [[ -f "${target_dir}/SKILL.md" ]]; then
-            if [[ "${FORCE}" != true ]] && skill_is_locally_modified "${skill_name}" "skills" "${skill_name}"; then
+        if [[ -d "${target_dir}" ]]; then
+            if [[ "${FORCE}" != true ]] && skill_has_local_work "${skill_name}" "skills" "${skill_name}"; then
                 SKILLS_ORPHAN_SKIPPED=$((SKILLS_ORPHAN_SKIPPED + 1))
                 log_warn "Orphan skipped: ${skill_name} (locally modified — use --force to remove)"
                 continue
@@ -1016,8 +1017,8 @@ cleanup_optional_skills() {
         fi
 
         target_dir="${SKILLS_TARGET_DIR}/${skill_name}"
-        if [[ -f "${target_dir}/SKILL.md" ]]; then
-            if [[ "${FORCE}" != true ]] && skill_is_locally_modified "${skill_name}" "${OPTIONAL_SKILLS_MANIFEST_SECTION}" "${manifest_key}"; then
+        if [[ -d "${target_dir}" ]]; then
+            if [[ "${FORCE}" != true ]] && skill_has_local_work "${skill_name}" "${OPTIONAL_SKILLS_MANIFEST_SECTION}" "${manifest_key}"; then
                 SKILLS_ORPHAN_SKIPPED=$((SKILLS_ORPHAN_SKIPPED + 1))
                 log_warn "Category removal skipped: ${category}/${skill_name} (locally modified — use --force to remove)"
                 continue

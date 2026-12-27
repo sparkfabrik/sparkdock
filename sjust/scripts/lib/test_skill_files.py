@@ -148,6 +148,115 @@ class SkillFilesTest(unittest.TestCase):
         self.assertIn("Orphan skipped: core", self.sync())
         self.assertTrue((self.installed / "references" / "one.md").is_file())
 
+    def remove_upstream(self) -> None:
+        self.write_other("system")
+        self.git("rm", "-rq", "skills/system/core")
+        self.commit()
+
+    def write_other(self, category: str) -> None:
+        other = self.upstream / "skills" / category / "other"
+        other.mkdir(parents=True)
+        (other / "SKILL.md").write_text("---\nname: other\n---\n")
+
+    def test_a_removed_skill_without_local_work_is_deleted(self) -> None:
+        self.remove_upstream()
+        self.sync()
+        self.assertFalse(self.installed.exists())
+
+    def test_a_removed_skill_with_a_user_file_is_kept(self) -> None:
+        notes = self.installed / "references" / "notes.md"
+        notes.write_text("mine\n")
+        self.remove_upstream()
+        self.assertIn("Orphan skipped: core", self.sync())
+        self.assertTrue(notes.is_file())
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads every file")
+    def test_a_removed_skill_is_kept_when_the_check_fails(self) -> None:
+        reference = self.installed / "references" / "one.md"
+        reference.write_text("mine\n")
+        reference.chmod(0)
+        self.remove_upstream()
+        self.assertIn("Orphan skipped: core", self.sync())
+        self.assertTrue(reference.is_file())
+
+    def test_edits_are_kept_when_skill_md_is_missing(self) -> None:
+        (self.installed / "SKILL.md").unlink()
+        reference = self.installed / "references" / "one.md"
+        reference.write_text("mine\n")
+        self.assertIn("Skill skipped: core", self.sync())
+        self.remove_upstream()
+        self.sync()
+        self.assertEqual("mine\n", reference.read_text())
+
+    @unittest.skipIf(os.geteuid() == 0, "root writes everywhere")
+    def test_an_interrupted_install_recovers_after_newer_changes(self) -> None:
+        scripts = self.source / "scripts"
+        scripts.mkdir()
+        (scripts / "run.sh").write_text("1\n")
+        self.commit()
+        self.sync()
+        for version in ("2", "3"):
+            for path in ("SKILL.md", "references/one.md", "scripts/run.sh"):
+                (self.source / path).write_text(version + path)
+            self.commit()
+            # Alternate the read-only directory, so each run installs other files.
+            blocked = self.installed / ("scripts" if version == "2" else "references")
+            blocked.chmod(0o500)
+            result = subprocess.run(
+                [str(SYNC_SCRIPT)], env=self.environment, capture_output=True
+            )
+            blocked.chmod(0o700)
+            self.assertNotEqual(0, result.returncode)
+        (self.source / "SKILL.md").write_text("4")
+        self.commit()
+        self.assertIn("Skill updated: core", self.sync())
+        self.assertEqual("4", (self.installed / "SKILL.md").read_text())
+        self.assertNotIn("pending", self.manifest.read_text())
+
+    def test_a_moved_skill_keeps_its_record(self) -> None:
+        config = self.home / ".config" / "sparkdock" / "harness.json"
+        config.parent.mkdir(parents=True)
+        config.write_text(
+            json.dumps({"version": 1, "enabled_skill_categories": ["extra"]})
+        )
+        self.write_other("system")
+        (self.upstream / "skills" / "extra").mkdir()
+        self.git("mv", "skills/system/core", "skills/extra/core")
+        moved = self.upstream / "skills" / "extra" / "core"
+        (moved / "references" / "one.md").write_text("changed\n")
+        self.commit()
+        self.assertIn("Skill updated: core", self.sync())
+        manifest = json.loads(self.manifest.read_text())
+        self.assertNotIn("core", manifest["skills"])
+        self.assertIn("extra/core", manifest["optional_skills"])
+
+    def test_an_executable_bit_is_installed(self) -> None:
+        (self.source / "references" / "one.md").chmod(0o755)
+        self.commit()
+        self.assertIn("Skill updated: core", self.sync())
+        self.assertTrue(os.access(self.installed / "references" / "one.md", os.X_OK))
+        self.assertIn("unchanged", self.sync())
+
+    def replace_directory_with_file(self) -> None:
+        self.git("rm", "-rq", "skills/system/core/references")
+        (self.source / "references").write_text("now a file\n")
+        self.commit()
+
+    def test_a_directory_can_become_a_file(self) -> None:
+        (self.installed / "references" / ".DS_Store").write_text("")
+        self.replace_directory_with_file()
+        self.assertIn("Skill updated: core", self.sync())
+        self.assertTrue((self.installed / "references").is_file())
+
+    def test_a_user_file_blocks_a_directory_becoming_a_file(self) -> None:
+        notes = self.installed / "references" / "notes.md"
+        notes.write_text("mine\n")
+        self.replace_directory_with_file()
+        self.assertIn("Skill skipped: core", self.sync())
+        self.assertTrue(notes.is_file())
+        self.sync("--force")
+        self.assertTrue((self.installed / "references").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()
