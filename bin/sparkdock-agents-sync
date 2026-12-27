@@ -194,7 +194,8 @@ except Exception as e:
 # --- Repo management ---
 
 # Clone or update the upstream repository. Failures exit explicitly, because bash
-# ignores errexit when the caller tests the result.
+# ignores errexit when the caller tests the result. Exit status 3 means that the
+# upstream repository could not be reached.
 # Uses subshell to isolate cd.
 sync_repo() (
     set -euo pipefail
@@ -208,14 +209,14 @@ sync_repo() (
             git remote set-url origin "${UPSTREAM_REPO}"
         fi
         run_with_spinner "Updating cached repository..." \
-            git -c gc.auto=0 -c maintenance.auto=false fetch origin -q || exit 1
+            git -c gc.auto=0 -c maintenance.auto=false fetch origin -q || exit 3
         local default_branch
         default_branch=$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's@^refs/remotes/origin/@@' || echo "main")
         git reset --hard "origin/${default_branch}" -q || exit 1
     else
         mkdir -p "$(dirname "${CACHE_DIR}")"
         run_with_spinner "Cloning repository..." \
-            git clone "${UPSTREAM_REPO}" "${CACHE_DIR}" -q || exit 1
+            git clone "${UPSTREAM_REPO}" "${CACHE_DIR}" -q || exit 3
     fi
 )
 
@@ -223,12 +224,13 @@ sync_repo() (
 # a machine wakes, so try again before giving up until the next run.
 sync_repo_unattended() {
     export GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=30
-    local attempt
+    local attempt status
     for attempt in 1 2 3; do
-        sync_repo && return 0
-        [[ "${attempt}" -lt 3 ]] && sleep "${SPARKDOCK_AGENTS_RETRY_DELAY:-20}"
+        status=0
+        sync_repo || status=$?
+        [[ "${status}" -eq 3 && "${attempt}" -lt 3 ]] || return "${status}"
+        sleep "${SPARKDOCK_AGENTS_RETRY_DELAY:-20}"
     done
-    return 1
 }
 
 # Get the current source commit hash.
@@ -1245,7 +1247,9 @@ finish_sync() {
 
 # Nobody watches an automatic run, so everything it prints goes to a log.
 start_auto_log() {
-    HAS_GUM=false
+    # Plain text: the logging helpers read these when they print.
+    # shellcheck disable=SC2034
+    HAS_GUM=false RED="" GREEN="" YELLOW="" BLUE="" BOLD="" NC=""
     mkdir -p "$(dirname "${AUTO_LOG_PATH}")"
     if [[ -f "${AUTO_LOG_PATH}" ]]; then
         tail -n "${AUTO_LOG_LINES}" "${AUTO_LOG_PATH}" >"${AUTO_LOG_PATH}.tmp"
@@ -1391,15 +1395,17 @@ main() {
         exit 0
     fi
 
-    local source_commit
+    local source_commit repo_status=0
     if [[ "${SYNC_MODE}" == "auto" ]]; then
         start_auto_log
         trap record_unfinished_sync EXIT
-        if ! sync_repo_unattended; then
+        sync_repo_unattended || repo_status=$?
+        if [[ "${repo_status}" -eq 3 ]]; then
             log_warn "Could not reach the upstream repository."
             finish_sync offline
             exit 0
         fi
+        [[ "${repo_status}" -eq 0 ]] || exit 1
         source_commit="$(git -C "${CACHE_DIR}" rev-parse HEAD)"
         if [[ "${source_commit}" == "$(python3 "${HARNESS_SYNC}" last-commit)" ]]; then
             log_info "No updates."
@@ -1419,7 +1425,14 @@ main() {
     fi
 
     # Clone or update the repo
-    [[ "${SYNC_MODE}" == "auto" ]] || sync_repo
+    if [[ "${SYNC_MODE}" != "auto" ]]; then
+        sync_repo || repo_status=$?
+        # Nothing changed yet, so an offline run is not an interrupted sync.
+        if [[ "${repo_status}" -eq 3 && "${CATEGORY_ACTION}" != "list" ]]; then
+            finish_sync offline
+        fi
+        [[ "${repo_status}" -eq 0 ]] || exit 1
+    fi
     source_commit="$(git -C "${CACHE_DIR}" rev-parse HEAD)"
 
     # Index every upstream category so a relocated skill is not mistaken for

@@ -49,6 +49,7 @@ class HarnessAutoSyncTest(SkillFilesFixture):
         self.assertEqual("changed\n", self.installed_text())
         self.assertEqual("auto", self.record()["last_sync"]["mode"])
         self.assertIn("Skill updated: core", self.log.read_text())
+        self.assertNotIn("\x1b", self.log.read_text())
 
     def test_auto_does_nothing_without_updates(self) -> None:
         before = self.record()["last_sync"]
@@ -90,6 +91,32 @@ class HarnessAutoSyncTest(SkillFilesFixture):
         self.upstream.rename(self.upstream.with_name("gone"))
         self.sync("--auto")
         self.assertEqual("offline", self.record()["last_run"]["result"])
+
+    def test_a_manual_offline_sync_reports_no_updates(self) -> None:
+        gone = self.upstream.with_name("gone")
+        self.upstream.rename(gone)
+        self.assertEqual(1, self.run_raw(SYNC_SCRIPT).returncode)
+        gone.rename(self.upstream)
+        self.assertEqual("offline", self.record()["last_run"]["result"])
+        self.assertEqual(1, self.run_raw(CHECK_SCRIPT, "agents").returncode)
+
+    def test_a_broken_cache_is_a_failure_not_offline(self) -> None:
+        self.publish("changed\n")
+        (self.cache / "agent-skills" / ".git" / "index.lock").touch()
+        self.assertEqual(1, self.run_raw(SYNC_SCRIPT, "--auto").returncode)
+        self.assertEqual("failed", self.record()["last_run"]["result"])
+        self.assertIn("Last check:", self.run_script(STATUS_SCRIPT))
+
+    def test_status_leaves_the_cache_alone_during_a_sync(self) -> None:
+        self.publish("changed\n")
+        head = self.cache / "agent-skills" / ".git" / "refs" / "heads" / "main"
+        before = head.read_text()
+        with (self.cache / "harness-sync.lock").open("w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.run_script(STATUS_SCRIPT)
+            self.assertEqual(before, head.read_text())
+        self.run_script(STATUS_SCRIPT)
+        self.assertNotEqual(before, head.read_text())
 
     def test_an_interrupted_sync_is_retried(self) -> None:
         self.publish("changed\n")
