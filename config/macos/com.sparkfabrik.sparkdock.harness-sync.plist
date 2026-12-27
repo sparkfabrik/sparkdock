@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.sparkfabrik.sparkdock.harness-sync</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>{{ dev_env_dir | e }}/bin/sparkdock-agents-sync</string>
+        <string>--auto</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <!-- The sync needs Homebrew's bash: the one in /bin is too old. -->
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    </dict>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>StartInterval</key>
+    <integer>14400</integer>
+    <key>ProcessType</key>
+    <string>Background</string>
+</dict>
+</plist>

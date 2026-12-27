@@ -2397,6 +2397,51 @@
             msg: "{{ agents_sync_output.stdout_lines }}"
           when: agents_sync_output.stdout_lines | length > 0
 
+    # launchd runs a job missed during sleep once, when the Mac wakes.
+    - name: Schedule the automatic AI coding harness sync
+      tags:
+        - harness-auto-sync
+        - ai-coding-harness
+        - ai-harness
+        - ai-harness-sync
+      become: false
+      when:
+        - ansible_facts['os_family'] == 'Darwin'
+        - not (is_non_interactive | default(false))
+      vars:
+        harness_sync_plist: "{{ ansible_facts['env']['HOME'] }}/Library/LaunchAgents/com.sparkfabrik.sparkdock.harness-sync.plist"
+      block:
+        - name: Ensure the user LaunchAgents directory exists
+          ansible.builtin.file:
+            path: "{{ harness_sync_plist | dirname }}"
+            state: directory
+            mode: "0755"
+
+        - name: Install the harness sync LaunchAgent
+          ansible.builtin.template:
+            src: "{{ dev_env_dir }}/config/macos/com.sparkfabrik.sparkdock.harness-sync.plist"
+            dest: "{{ harness_sync_plist }}"
+            mode: "0644"
+          register: harness_sync_agent
+
+        - name: Check whether the harness sync LaunchAgent is loaded
+          ansible.builtin.shell: launchctl print "gui/$(id -u)/com.sparkfabrik.sparkdock.harness-sync"
+          register: harness_sync_loaded
+          changed_when: false
+          failed_when: false
+
+        - name: Load the harness sync LaunchAgent
+          ansible.builtin.shell: |
+            launchctl bootout "gui/$(id -u)/com.sparkfabrik.sparkdock.harness-sync" 2>/dev/null || true
+            launchctl enable "gui/$(id -u)/com.sparkfabrik.sparkdock.harness-sync"
+            launchctl bootstrap "gui/$(id -u)" {{ harness_sync_plist | quote }}
+          register: harness_sync_load
+          # bootstrap fails while launchd is still removing the previous job.
+          retries: 5
+          delay: 1
+          until: harness_sync_load.rc == 0
+          when: harness_sync_agent is changed or harness_sync_loaded.rc != 0
+
   post_tasks:
     - name: Print installation complete message
       debug:

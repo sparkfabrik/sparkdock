@@ -697,6 +697,8 @@ done
 # --- Footer ---
 
 echo ""
+python3 "${SCRIPT_DIR}/common/harness_sync.py" summary
+echo ""
 if [[ -f "${MANIFEST_PATH}" ]]; then
     print_faint "Manifest: ${MANIFEST_PATH}"
 else

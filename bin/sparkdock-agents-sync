@@ -4,7 +4,7 @@ set -euo pipefail
 
 # sparkdock-agents-sync — Sync SparkFabrik agent skills and agent profiles
 #                         from the upstream sf-agents-harness repository.
-# Usage: sparkdock-agents-sync [--force] [category <list|enable|disable> [name]]
+# Usage: sparkdock-agents-sync [--force|--auto] [category <list|enable|disable> [name]]
 #                               [skill <list|enable|disable> [name]]
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
@@ -26,6 +26,12 @@ source "${SCRIPT_DIR}/common/skills-symlink-shim.sh"
 UPSTREAM_REPO="${SPARKDOCK_AGENTS_UPSTREAM_REPO:-https://github.com/sparkfabrik/sf-agents-harness.git}"
 CACHE_DIR="${HOME}/.cache/sparkdock/agent-skills"
 MANIFEST_PATH="${HOME}/.cache/sparkdock/sf-skills-manifest.json"
+HARNESS_SYNC="${SCRIPT_DIR}/common/harness_sync.py"
+AUTO_LOG_PATH="${HOME}/.cache/sparkdock/harness-sync.log"
+AUTO_LOG_LINES=1000
+SYNC_MODE=manual
+SYNC_FINISHED=false
+SKIPPED_NAMES=()
 FORCE=false
 CATEGORY_ACTION=""
 CATEGORY_NAME=""
@@ -187,7 +193,8 @@ except Exception as e:
 
 # --- Repo management ---
 
-# Clone or update the upstream repository.
+# Clone or update the upstream repository. Failures exit explicitly, because bash
+# ignores errexit when the caller tests the result.
 # Uses subshell to isolate cd.
 sync_repo() (
     set -euo pipefail
@@ -201,16 +208,28 @@ sync_repo() (
             git remote set-url origin "${UPSTREAM_REPO}"
         fi
         run_with_spinner "Updating cached repository..." \
-            git fetch origin -q
+            git -c gc.auto=0 -c maintenance.auto=false fetch origin -q || exit 1
         local default_branch
         default_branch=$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's@^refs/remotes/origin/@@' || echo "main")
-        git reset --hard "origin/${default_branch}" -q
+        git reset --hard "origin/${default_branch}" -q || exit 1
     else
         mkdir -p "$(dirname "${CACHE_DIR}")"
         run_with_spinner "Cloning repository..." \
-            git clone "${UPSTREAM_REPO}" "${CACHE_DIR}" -q
+            git clone "${UPSTREAM_REPO}" "${CACHE_DIR}" -q || exit 1
     fi
 )
+
+# Update the cache for an automatic run. The network is often not up yet right after
+# a machine wakes, so try again before giving up until the next run.
+sync_repo_unattended() {
+    export GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=30
+    local attempt
+    for attempt in 1 2 3; do
+        sync_repo && return 0
+        [[ "${attempt}" -lt 3 ]] && sleep "${SPARKDOCK_AGENTS_RETRY_DELAY:-20}"
+    done
+    return 1
+}
 
 # Get the current source commit hash.
 # Uses subshell to isolate cd.
@@ -256,6 +275,7 @@ sync_skill() {
             ;;
         skipped)
             SKILLS_SKIPPED=$((SKILLS_SKIPPED + 1))
+            SKIPPED_NAMES+=("${skill_name}")
             log_warn "Skill skipped: ${skill_name} (locally modified — use --force to overwrite)"
             ;;
     esac
@@ -883,6 +903,7 @@ sync_agent_profile() {
         return
     else
         AGENTS_SKIPPED=$((AGENTS_SKIPPED + 1))
+        SKIPPED_NAMES+=("${agent_name}/${tool_name}")
         log_warn "Agent skipped: ${agent_name}/${tool_name} (locally modified — use --force to overwrite)"
         return
     fi
@@ -1205,10 +1226,39 @@ print_summary() {
     fi
 }
 
+# --- Automatic runs ---
+
+# Record a run that stopped before the end, so the next automatic run retries it.
+record_unfinished_sync() {
+    local status=$?
+    # Exit status 2 is a usage error, found before anything changed.
+    if [[ "${SYNC_FINISHED}" != true && "${status}" -ne 2 ]]; then
+        python3 "${HARNESS_SYNC}" record "${SYNC_MODE}" failed || true
+    fi
+    return "${status}"
+}
+
+finish_sync() {
+    python3 "${HARNESS_SYNC}" record "${SYNC_MODE}" "$@"
+    SYNC_FINISHED=true
+}
+
+# Nobody watches an automatic run, so everything it prints goes to a log.
+start_auto_log() {
+    HAS_GUM=false
+    mkdir -p "$(dirname "${AUTO_LOG_PATH}")"
+    if [[ -f "${AUTO_LOG_PATH}" ]]; then
+        tail -n "${AUTO_LOG_LINES}" "${AUTO_LOG_PATH}" >"${AUTO_LOG_PATH}.tmp"
+        mv -f "${AUTO_LOG_PATH}.tmp" "${AUTO_LOG_PATH}"
+    fi
+    exec >>"${AUTO_LOG_PATH}" 2>&1
+    printf '\n%s automatic sync\n' "$(date '+%Y-%m-%d %H:%M:%S')"
+}
+
 # --- Main ---
 
 usage() {
-    echo "Usage: ${SCRIPT_NAME} [--force]"
+    echo "Usage: ${SCRIPT_NAME} [--force|--auto]"
     echo "       ${SCRIPT_NAME} category list [name]"
     echo "       ${SCRIPT_NAME} category <enable|disable> <name> [--force]"
     echo "       ${SCRIPT_NAME} skill list"
@@ -1221,6 +1271,9 @@ usage() {
     echo ""
     echo "Options:"
     echo "  --force    Overwrite locally modified managed resources"
+    echo "  --auto     Unattended run: sync only when upstream has updates, never"
+    echo "             overwrite local changes, and write to ${AUTO_LOG_PATH}."
+    echo "             'auto_sync': false in ${HARNESS_CONFIG_PATH} turns it off"
     echo "  category   List, enable, or disable optional skill categories."
     echo "             'category list <name>' shows the skills of one category"
     echo "  skill      List skills, or turn one off for this user. A disabled skill"
@@ -1229,10 +1282,15 @@ usage() {
 }
 
 main() {
+    local original_arguments=("$@")
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --force)
                 FORCE=true
+                shift
+                ;;
+            --auto)
+                SYNC_MODE=auto
                 shift
                 ;;
             category)
@@ -1294,6 +1352,25 @@ main() {
         esac
     done
 
+    if [[ "${SYNC_MODE}" == "auto" ]]; then
+        if [[ "${FORCE}" == true || -n "${CATEGORY_ACTION}${SKILL_ACTION}" ]]; then
+            log_error "Automatic sync cannot be combined with --force, category or skill."
+            exit 2
+        fi
+        local enabled=0
+        python3 "${HARNESS_SYNC}" auto-enabled || enabled=$?
+        [[ "${enabled}" -eq 1 ]] && exit 0
+        [[ "${enabled}" -eq 0 ]] || exit "${enabled}"
+    fi
+
+    # Only one run at a time may change the cache, the skills and the manifest.
+    if [[ "${SPARKDOCK_AGENTS_LOCKED:-}" != "1" && ! "${SKILL_ACTION}" =~ ^(list|help)$ ]]; then
+        exec python3 "${HARNESS_SYNC}" lock "${SYNC_MODE}" \
+            "${BASH_SOURCE[0]}" "${original_arguments[@]}"
+    fi
+    # Not for the commands this script starts.
+    unset SPARKDOCK_AGENTS_LOCKED
+
     # Per-skill toggles only touch the local config and the symlink layer, so they
     # need neither the network nor the upstream cache.
     if [[ -n "${SKILL_ACTION}" ]]; then
@@ -1314,6 +1391,25 @@ main() {
         exit 0
     fi
 
+    local source_commit
+    if [[ "${SYNC_MODE}" == "auto" ]]; then
+        start_auto_log
+        trap record_unfinished_sync EXIT
+        if ! sync_repo_unattended; then
+            log_warn "Could not reach the upstream repository."
+            finish_sync offline
+            exit 0
+        fi
+        source_commit="$(git -C "${CACHE_DIR}" rev-parse HEAD)"
+        if [[ "${source_commit}" == "$(python3 "${HARNESS_SYNC}" last-commit)" ]]; then
+            log_info "No updates."
+            finish_sync current
+            exit 0
+        fi
+    elif [[ "${CATEGORY_ACTION}" != "list" ]]; then
+        trap record_unfinished_sync EXIT
+    fi
+
     log_info "Syncing SparkFabrik agent resources..."
 
     # Local only, so it also runs when the network or the upstream repo is down.
@@ -1323,7 +1419,8 @@ main() {
     fi
 
     # Clone or update the repo
-    sync_repo
+    [[ "${SYNC_MODE}" == "auto" ]] || sync_repo
+    source_commit="$(git -C "${CACHE_DIR}" rev-parse HEAD)"
 
     # Index every upstream category so a relocated skill is not mistaken for
     # one that left upstream.
@@ -1375,6 +1472,7 @@ main() {
     done
 
     print_summary
+    finish_sync synced "${source_commit}" "${SKIPPED_NAMES[@]}"
 }
 
 main "$@"

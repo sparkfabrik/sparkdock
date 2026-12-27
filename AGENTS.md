@@ -385,11 +385,19 @@ Codex CLI is in the skills registry only. It reads `~/.agents/skills` natively; 
 
 ### Manifest
 
-Located at `~/.cache/sparkdock/sf-skills-manifest.json`. V2 format with `skills` and `agents` top-level keys. V1 manifests upgrade organically (no migration code). Agent entries use composite keys like `the-architect/copilot`.
+Located at `~/.cache/sparkdock/sf-skills-manifest.json`. V2 format with `skills` and `agents` top-level keys. Skill entries also hold `files`, the hash of every installed file, which `bin/common/skill_files.py` uses to find updates and local changes. V1 manifests upgrade organically (no migration code). Agent entries use composite keys like `the-architect/copilot`.
 
 ### User Configuration
 
 `~/.config/sparkdock/harness.json` (version `1`) holds the two per-user opt-in/opt-out lists, written atomically by `bin/common/skill-categories.sh`: `enabled_skill_categories` (which optional categories to install) and `disabled_skills` (which individual skills to keep installed but unlinked). Both readers fail closed — a malformed value aborts the sync rather than silently defaulting to "nothing configured", so a broken file can never re-link a skill the user turned off. The file is created on demand; there is no Ansible task for it.
+
+The optional `auto_sync` (default `true`) turns the automatic sync off when `false`; there is no command for it.
+
+### Automatic Sync
+
+`bin/sparkdock-agents-sync --auto` runs every 4 hours, from the `com.sparkfabrik.sparkdock.harness-sync` LaunchAgent on macOS (tag `harness-auto-sync`) and from the `sf-harness-sync` user timer that sf-toolbox installs on Linux. It installs only when the upstream commit differs from the last completed sync, never forces, and logs to `~/.cache/sparkdock/harness-sync.log`. It covers what `sf-harness-sync` covers: RTK, caveman and sparkdock itself still update by hand.
+
+`bin/common/harness_sync.py` owns the lock shared by manual and automatic runs and the record in `~/.cache/sparkdock/harness-sync.json`. Compare that record, never the cache's `HEAD`, to tell whether updates are installed: `sf-harness-status` moves the cache without installing anything. Every merge to the harness `main` reaches all machines within hours, so `main` requires an approval.
 
 ### Skill Relocation
 
