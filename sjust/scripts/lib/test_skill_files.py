@@ -131,12 +131,91 @@ class SkillFilesTest(unittest.TestCase):
         self.sync()
         self.assertTrue((self.installed / "references" / "one.md").is_file())
 
-    def test_a_stale_reference_from_an_older_sync_is_repaired(self) -> None:
-        (self.installed / "references" / "one.md").write_text("stale\n")
+    def leave_stale_files(self) -> None:
+        """Older syncs kept old reference files: changed, and deleted upstream."""
+        (self.source / "references" / "one.md").write_text("newer\n")
+        (self.source / "references" / "two.md").unlink()
+        self.commit()
+        (self.source / "references" / "one.md").write_text("one\n")
+        self.commit()
+        (self.installed / "references" / "one.md").write_text("newer\n")
         self.make_legacy_manifest()
+
+    def test_stale_files_from_an_older_sync_are_repaired(self) -> None:
+        self.leave_stale_files()
         self.assertIn("Skill updated: core", self.sync())
         installed = self.installed / "references" / "one.md"
         self.assertEqual("one\n", installed.read_text())
+        self.assertFalse((self.installed / "references" / "two.md").exists())
+
+    def test_stale_files_do_not_keep_a_removed_skill(self) -> None:
+        self.leave_stale_files()
+        self.remove_upstream()
+        self.sync()
+        self.assertFalse(self.installed.exists())
+
+    def test_local_files_from_before_the_record_are_kept(self) -> None:
+        reference = self.installed / "references" / "one.md"
+        reference.write_text("mine\n")
+        self.make_legacy_manifest()
+        self.assertIn("Skill skipped: core", self.sync())
+        self.assertEqual("mine\n", reference.read_text())
+
+        reference.write_text("one\n")
+        (self.installed / "notes.md").write_text("mine\n")
+        self.make_legacy_manifest()
+        self.remove_upstream()
+        self.assertIn("Orphan skipped: core", self.sync())
+        self.assertTrue((self.installed / "notes.md").is_file())
+
+    def test_a_folder_of_the_user_is_not_taken_over(self) -> None:
+        folder = self.home / ".agents" / "skills" / "fresh"
+        (folder / "template").mkdir(parents=True)
+        (folder / "docs").write_text("mine\n")
+        (folder / "template" / "mine.md").write_text("mine\n")
+        fresh = self.source.with_name("fresh")
+        (fresh / "docs").mkdir(parents=True)
+        (fresh / "SKILL.md").write_text("fresh\n")
+        (fresh / "docs" / "a.md").write_text("a\n")
+        (fresh / "template").write_text("template\n")
+        self.commit()
+        self.assertIn("Skill skipped: fresh", self.sync())
+        self.assertEqual("mine\n", (folder / "docs").read_text())
+        self.assertTrue((folder / "template" / "mine.md").is_file())
+
+    def test_a_rename_in_case_with_an_edit_is_installed(self) -> None:
+        self.git("mv", "skills/system/core/references/one.md", "one.tmp")
+        self.git("mv", "one.tmp", "skills/system/core/references/One.md")
+        (self.source / "references" / "One.md").write_text("changed\n")
+        self.commit()
+        self.assertIn("Skill updated: core", self.sync())
+        self.assertEqual(
+            ["One.md", "two.md"], sorted(os.listdir(self.installed / "references"))
+        )
+        self.assertIn("1 unchanged", self.sync())
+
+    def test_files_behind_a_linked_directory_are_kept(self) -> None:
+        checkout = self.home / "checkout"
+        (self.installed / "references").rename(checkout)
+        (self.installed / "references").symlink_to(checkout)
+        self.git("rm", "-rq", "skills/system/core/references")
+        self.commit()
+        self.assertIn("Skill skipped: core", self.sync())
+        self.assertEqual(["one.md", "two.md"], sorted(os.listdir(checkout)))
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads every file")
+    def test_one_broken_skill_does_not_stop_the_others(self) -> None:
+        reference = self.installed / "references" / "one.md"
+        reference.chmod(0)
+        self.write_other("system")
+        broken = self.source.with_name("broken")
+        broken.mkdir()
+        (broken / "SKILL.md").write_text("broken\n")
+        (self.installed.parent / "broken").symlink_to(self.home / "gone")
+        self.commit()
+        output = self.sync()
+        for line in ("skipped: core", "skipped: broken", "added: other"):
+            self.assertIn(line, output)
 
     def test_a_removed_skill_with_a_modified_reference_is_kept(self) -> None:
         (self.installed / "references" / "one.md").write_text("mine\n")
