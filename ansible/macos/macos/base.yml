@@ -1792,7 +1792,10 @@
             state: latest
             update_homebrew: true
           become: false
-          when: "'openspec' in all_homebrew_packages"
+          # sf-harness-upgrade also runs on Linux, where sf-toolbox installs OpenSpec.
+          when:
+            - ansible_facts['os_family'] == 'Darwin'
+            - "'openspec' in all_homebrew_packages"
 
         - name: Configure OpenSpec custom profile with all workflows
           command: "{{ dev_env_dir }}/sjust/sjust.sh sf-openspec-configure force"
