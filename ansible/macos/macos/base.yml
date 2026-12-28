@@ -1792,7 +1792,11 @@
             state: latest
             update_homebrew: true
           become: false
-          when: "'openspec' in all_homebrew_packages"
+          # sf-harness-upgrade also runs on Linux: sf-toolbox installs OpenSpec with
+          # Homebrew on Debian/Ubuntu and with npm on Arch, which has no Homebrew.
+          when:
+            - ansible_facts['os_family'] in ['Darwin', 'Debian']
+            - "'openspec' in all_homebrew_packages"
 
         - name: Configure OpenSpec custom profile with all workflows
           command: "{{ dev_env_dir }}/sjust/sjust.sh sf-openspec-configure force"
