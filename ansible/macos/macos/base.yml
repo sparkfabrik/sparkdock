@@ -1799,7 +1799,7 @@
             - "'openspec' in all_homebrew_packages"
 
         - name: Configure OpenSpec custom profile with all workflows
-          command: "{{ dev_env_dir }}/sjust/sjust.sh sf-openspec-configure force"
+          command: "{{ (ansible_facts['os_family'] == 'Darwin') | ternary(dev_env_dir ~ '/sjust/sjust.sh', 'ajust') }} sf-openspec-configure force"
           become: false
 
         - name: Ensure zsh site-functions directory exists
@@ -1834,7 +1834,7 @@
             - openspec_completion_output.rc == 0
 
         - name: Install or update global OpenSpec skills and prompts for Claude
-          ansible.builtin.command: "{{ dev_env_dir }}/sjust/sjust.sh sf-openspec-install-global claude"
+          ansible.builtin.command: "{{ (ansible_facts['os_family'] == 'Darwin') | ternary(dev_env_dir ~ '/sjust/sjust.sh', 'ajust') }} sf-openspec-install-global claude"
           become: false
           when: openspec_available.stdout == "available"
           changed_when: true
