@@ -294,7 +294,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `ajust sf-harness-upgrade` no longer fails on Linux when Homebrew is not installed
+- `ajust sf-harness-upgrade` no longer fails on Arch Linux, which has no Homebrew
 - The Agent skills update check reports updates again after `sf-harness-status` or an interrupted sync
 - `sf-harness-sync` installs changes to every file of a skill, not only `SKILL.md`, and removes files deleted upstream
 - `sf-harness-sync` and `sf-harness-status` detect local changes to every file of a skill
