@@ -299,6 +299,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `sf-harness-sync` installs changes to every file of a skill, not only `SKILL.md`, and removes files deleted upstream
 - `sf-harness-sync` and `sf-harness-status` detect local changes to every file of a skill
 - `sf-harness-upgrade` no longer asks for a sudo password
+- `ajust sf-harness-upgrade` completes the OpenSpec setup on Linux instead of looking for `/opt/sparkdock`
 - Shells that start without `LANG`, such as Herdr or tmux panes started over SSH, get a UTF-8 locale (`C.UTF-8` on Linux, `en_US.UTF-8` on macOS) instead of running in the C locale
 - The starship prompt shows the operating system icon again instead of a blank space at the start of the line
 - `sjust shell-enable` recognizes an existing Sparkdock block that uses another path, such as `/opt/sparkdock`, and no longer offers to add a second one
