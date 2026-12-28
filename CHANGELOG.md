@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- AI harness skills and agent profiles sync automatically every 4 hours on macOS when there are updates, keeping local changes. Set `"auto_sync": false` in `~/.config/sparkdock/harness.json` to turn it off
+- `sf-harness-status` shows the last harness sync, its result and the skills it skipped
 - Added `dust`, which shows which directories take the most disk space
 - The Sparkdock shell completes `birdcp` with Tab when Homebrew or pacman did not install its completion
 - Added `birdcp`, which copies files between your own NetBird devices. Run `birdcp login` and `birdcp service install` once to set it up
@@ -292,6 +294,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Agent skills update check reports updates again after `sf-harness-status` or an interrupted sync
 - `sf-harness-sync` installs changes to every file of a skill, not only `SKILL.md`, and removes files deleted upstream
 - `sf-harness-sync` and `sf-harness-status` detect local changes to every file of a skill
 - Shells that start without `LANG`, such as Herdr or tmux panes started over SSH, get a UTF-8 locale (`C.UTF-8` on Linux, `en_US.UTF-8` on macOS) instead of running in the C locale

@@ -333,6 +333,16 @@ print_skill_categories() {
 
 # --- Upstream cache ---
 
+# Move the cache to the latest upstream commit. A running sync reads the cache, so
+# `lock auto` then leaves it as it is.
+refresh_cache() {
+    # shellcheck disable=SC2016 # The inner shell expands its own argument.
+    run_with_spinner "Fetching upstream..." \
+        python3 "${SCRIPT_DIR}/common/harness_sync.py" lock auto sh -c \
+        'cd "$1" && git -c gc.auto=0 -c maintenance.auto=false fetch origin -q && git reset --hard origin/main -q' \
+        sh "${CACHE_DIR}"
+}
+
 log_section "Skills & Agent Profiles"
 
 CACHE_AVAILABLE=false
@@ -343,9 +353,7 @@ ORPHANS_FOUND=false
 if [[ -d "${CACHE_DIR}/.git" ]]; then
     if [[ "${SPARKDOCK_SKIP_FETCH:-}" == "true" ]]; then
         CACHE_AVAILABLE=true
-    elif run_with_spinner "Fetching upstream..." \
-            git -C "${CACHE_DIR}" fetch origin -q; then
-        git -C "${CACHE_DIR}" reset --hard origin/main -q 2>/dev/null
+    elif refresh_cache; then
         CACHE_AVAILABLE=true
     else
         log_warn "Could not reach upstream — status may not reflect latest changes."
@@ -696,6 +704,8 @@ done
 
 # --- Footer ---
 
+echo ""
+python3 "${SCRIPT_DIR}/common/harness_sync.py" summary
 echo ""
 if [[ -f "${MANIFEST_PATH}" ]]; then
     print_faint "Manifest: ${MANIFEST_PATH}"

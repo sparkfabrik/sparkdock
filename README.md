@@ -334,7 +334,7 @@ While enabled, it also writes the current session and weekly usage to `~/.cache/
 ### Customization
 
 - **Custom Tasks**: Add to `~/.config/sjust/100-custom.just`
-- **AI Coding Harness**: Enable optional skill categories and turn individual skills off in `~/.config/sparkdock/harness.json` (`sjust sf-harness-category`, `sjust sf-harness-skill`)
+- **AI Coding Harness**: Enable optional skill categories and turn individual skills off in `~/.config/sparkdock/harness.json` (`sjust sf-harness-category`, `sjust sf-harness-skill`). Skills sync automatically every 4 hours; add `"auto_sync": false` to turn that off
 - **Package Lists**: Modify `/opt/sparkdock/config/packages/all-packages.yml`
 - **System Settings**: Edit Ansible playbooks in `/opt/sparkdock/ansible/`
 
