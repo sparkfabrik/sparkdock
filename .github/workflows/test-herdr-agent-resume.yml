@@ -17,6 +17,9 @@ on:
       - ".github/workflows/test-herdr-agent-resume.yml"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     strategy:

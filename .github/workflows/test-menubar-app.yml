@@ -18,6 +18,9 @@ on:
       - "sjust/libs/libshell.sh"
       - "sjust/recipes/00-default.just"
 
+permissions:
+  contents: read
+
 jobs:
   test-swift-app:
     runs-on: ${{ matrix.os }}
