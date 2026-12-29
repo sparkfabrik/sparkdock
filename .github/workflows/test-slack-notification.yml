@@ -14,6 +14,9 @@ on:
       - '.github/workflows/test-slack-notification.yml'
       - '.github/workflows/daily-slack-digest.yml'
 
+permissions:
+  contents: read
+
 jobs:
   validate-syntax:
     name: Validate Python Syntax

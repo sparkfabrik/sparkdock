@@ -13,6 +13,9 @@ on:
       - ".github/workflows/test-tui.yml"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   test-tui:
     runs-on: ubuntu-latest
