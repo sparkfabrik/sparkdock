@@ -71,11 +71,12 @@ sf-harness-upgrade $force="":
     if [[ "${force}" == "force" || "${force}" == "--force" ]]; then
         export SPARKDOCK_AGENTS_FORCE=true
     fi
-    ansible-playbook -i "{{sparkdock_path}}/ansible/inventory.ini" \
+    source "{{sparkdock_path}}/bin/common/utils.sh"
+    run_ansible_playbook -i "{{sparkdock_path}}/ansible/inventory.ini" \
         "{{sparkdock_path}}/ansible/macos/macos/base.yml" \
         -e "dev_env_dir={{sparkdock_path}}" \
         -e ansible_become_pass= \
-        -v --tags "ai-harness-sync"
+        --tags "ai-harness-sync"
 
 # Show full AI coding harness status: token optimization tools, skills, and agent profiles.
 [group('ai-coding-harness')]

@@ -124,6 +124,25 @@ jobs:
           # Test basic functionality
           echo "✅ First installation completed successfully"
 
+      - name: Test the terminal output with the installed Ansible
+        run: |
+          python3 -m unittest discover -s sjust/scripts/lib -p 'test_ansible_output.py' -v
+
+          # Without the CI variables the playbook runs as on a developer's Mac.
+          cd /opt/sparkdock
+          log="${HOME}/.cache/sparkdock/ansible.log"
+          env -u CI -u GITHUB_ACTIONS -u RUNNER_OS bash -c '
+            source bin/common/utils.sh
+            run_ansible_playbook -i ansible/inventory.ini ansible/macos.yml \
+              --tags ssh-hardening -e ansible_become_pass=
+          ' | tee /tmp/terminal-output.log
+          grep -q '0 failed in ' /tmp/terminal-output.log
+          grep -q 'TASK \[' "${log}"
+          if grep -q 'TASK \[' /tmp/terminal-output.log; then
+            echo "❌ The terminal output shows the standard Ansible format"
+            exit 1
+          fi
+
       - name: Install ChatGPT desktop through the opt-in tag
         run: |
           cd /opt/sparkdock

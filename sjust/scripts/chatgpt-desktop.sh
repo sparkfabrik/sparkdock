@@ -11,6 +11,9 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 # scripts live at <sparkdock_root>/sjust/scripts/
 SPARKDOCK_ROOT="$(cd -- "${SCRIPT_DIR}/../.." &>/dev/null && pwd)"
 
+# shellcheck source=../../bin/common/utils.sh
+source "${SPARKDOCK_ROOT}/bin/common/utils.sh"
+
 usage() {
     echo "Usage: chatgpt-desktop.sh install" >&2
     exit 2
@@ -20,7 +23,7 @@ install_macos() {
     cd "${SPARKDOCK_ROOT}"
     "${SPARKDOCK_ROOT}/bin/sparkdock.macos" ensure-python3
     # The chatgpt cask is a plain app bundle, so no sudo password is needed.
-    ansible-playbook -i ansible/inventory.ini ansible/macos.yml \
+    run_ansible_playbook -i ansible/inventory.ini ansible/macos.yml \
         --tags chatgpt-desktop \
         -e sparkdock_chatgpt_desktop=true \
         -e ansible_become_pass=

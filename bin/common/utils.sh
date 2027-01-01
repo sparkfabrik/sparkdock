@@ -492,6 +492,23 @@ is_ci_environment() {
     [[ "${HOME}" == "/var/root" ]]
 }
 
+# Run ansible-playbook with the compact terminal output. CI and
+# SPARKDOCK_VERBOSE=1 get the standard verbose output, and a stdout callback
+# that the caller selected, as the TUI does, stays in place.
+run_ansible_playbook() {
+    if [[ -n "${ANSIBLE_STDOUT_CALLBACK:-}" ]]; then
+        ansible-playbook "$@"
+    elif [[ "${SPARKDOCK_VERBOSE:-0}" == "1" ]] || is_ci_environment; then
+        ansible-playbook -v "$@"
+    else
+        local root
+        root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")/../.." && pwd)"
+        ANSIBLE_STDOUT_CALLBACK=sparkdock_terminal \
+            ANSIBLE_CALLBACK_PLUGINS="${root}/ansible/callback_plugins" \
+            ansible-playbook "$@"
+    fi
+}
+
 # Keep old function name for backward compatibility
 sparkdockfetch() {
     print_banner

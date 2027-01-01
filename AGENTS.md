@@ -21,6 +21,9 @@ sparkdock
 # Run specific Ansible tags
 make run-ansible-playbook TAGS="docker,http-proxy"
 just run-ansible-playbook "http-proxy"
+
+# Print the standard verbose Ansible output
+SPARKDOCK_VERBOSE=1 just run-ansible-playbook "http-proxy"
 ```
 
 ### SparkJust Task Runner (sjust)
@@ -104,6 +107,7 @@ sjust install-tags "docker,keyboard"
 - Main playbook: `ansible/macos.yml` → `ansible/macos/macos/base.yml`
 - Package definitions: `config/packages/all-packages.yml`
 - Supports tagging for selective installation
+- Terminal output: start playbooks with `run_ansible_playbook` (`bin/common/utils.sh`), not `ansible-playbook`. It selects `ansible/callback_plugins/sparkdock_terminal.py`, which prints only changes, `debug` messages, warnings and failures, and writes every result to `~/.cache/sparkdock/ansible.log`. CI and `SPARKDOCK_VERBOSE=1` get `-v` instead. Guard diagnostic `debug` tasks with `when: ansible_verbosity >= 1`
 
 **Privilege escalation (`become`/sudo).** The play in `ansible/macos/macos/base.yml` runs **unprivileged** (`become: no`); root work is elevated per-task, so the run never forces a sudo password for the whole playbook. The become password is collected by the play's own `vars_prompt` (prompts once, interactive runs only); `just run-ansible-playbook` adds `--become` in CI so nothing is prompted there (gated by `CI`/`GITHUB_ACTIONS` via `is_ci_environment`). **Do not switch this to `--ask-become-pass`**: that flag feeds Ansible's become machinery but never defines the `ansible_become_pass` template variable, so every `{{ ansible_become_pass }}` reference below would break. `vars_prompt` defines the variable and feeds become. There is no `ANSIBLE_BECOME_PASS` env var anymore — the password is held in memory, never exported. Non-interactive callers that must not prompt pass `-e ansible_become_pass=` explicitly. Because Homebrew refuses to run as root, the brew/cask/npm tasks stay `become: false`; cask tasks (which can't use Ansible's become at all) pass the same natively-collected password to the module via `sudo_password: "{{ ansible_become_pass | default(omit) }}"`. **To run a task as root, add `become: yes` to that task** (the play does not elevate, so root tasks must opt in explicitly). Guard root tasks that must not run in CI with `when: not is_non_interactive`.
 

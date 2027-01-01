@@ -260,7 +260,8 @@ sparkdock-install-tags tags:
 
     # The play's vars_prompt collects the become password (--ask-become-pass
     # never defines the ansible_become_pass template variable the cask tasks use).
-    ansible-playbook -i ansible/inventory.ini ansible/macos.yml -v --tags "{{tags}}"
+    source "{{ sparkdock_path }}/bin/common/utils.sh"
+    run_ansible_playbook -i ansible/inventory.ini ansible/macos.yml --tags "{{tags}}"
 
 # Build and install the Sparkdock terminal hub (sparkdock-tui). The 'tui' tag is become: false, so no sudo password is required.
 [group('sparkdock')]
@@ -269,7 +270,8 @@ sparkdock-tui-install:
     set -euo pipefail
     cd {{ sparkdock_path }}
     sparkdock ensure-python3
-    ansible-playbook -i ansible/inventory.ini ansible/macos.yml --tags tui -e ansible_become_pass=
+    source "{{ sparkdock_path }}/bin/common/utils.sh"
+    run_ansible_playbook -i ansible/inventory.ini ansible/macos.yml --tags tui -e ansible_become_pass=
     echo "✓ sparkdock-tui installed. Launch it with 'sparkdock tui'."
 
 # Fetch latest Sparkdock updates from git repository without running system configuration. Useful for getting the newest sjust recipes and commands without triggering a full system update.
@@ -332,7 +334,8 @@ sparkdock-menubar-install:
     cd {{ sparkdock_path }}
     echo "🔧 Running ansible with menubar tag to rebuild and install..."
     # Install the user-owned application bundle and LaunchAgent without sudo.
-    ansible-playbook -i ansible/inventory.ini ansible/macos.yml -v --tags "menubar" -e ansible_become_pass=
+    source "{{ sparkdock_path }}/bin/common/utils.sh"
+    run_ansible_playbook -i ansible/inventory.ini ansible/macos.yml --tags "menubar" -e ansible_become_pass=
     # shellcheck source=/dev/null
     source "{{source_directory()}}/../libs/libshell.sh"
     if ! menubar_agent_verify_running; then
@@ -375,7 +378,8 @@ sparkdock-menubar-reinstall:
     cd {{ sparkdock_path }}
 
     # Try to build the menubar app
-    if SPARKDOCK_FORCE_MENUBAR_BUILD=1 ansible-playbook -i ansible/inventory.ini ansible/macos.yml -v --tags "menubar" -e ansible_become_pass=; then
+    source "{{ sparkdock_path }}/bin/common/utils.sh"
+    if SPARKDOCK_FORCE_MENUBAR_BUILD=1 run_ansible_playbook -i ansible/inventory.ini ansible/macos.yml --tags "menubar" -e ansible_become_pass=; then
         echo ""
         if ! menubar_agent_verify_running; then
             exit 1

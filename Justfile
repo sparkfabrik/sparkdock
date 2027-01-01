@@ -22,35 +22,35 @@ run-ansible-playbook TAGS="all":
     # by the play's vars_prompt, which defines ansible_become_pass as a real
     # template variable (--ask-become-pass never does, so the cask
     # sudo_password wiring and the fail-fast validation would not see it).
-    # Seeded with -v so the array is never empty: expanding an empty array
+    # Seeded with the inventory so the array is never empty: expanding an empty array
     # under `set -u` errors on the stock /bin/bash 3.2 of a fresh Mac.
-    BECOME_ARGS=(-v)
+    ANSIBLE_ARGS=(-i ./ansible/inventory.ini)
     if is_ci_environment; then
         echo "Running in CI mode, skipping sudo password prompt"
-        BECOME_ARGS+=(--become)
+        ANSIBLE_ARGS+=(--become)
     else
         echo "Interactive run: enter your macOS user password at the BECOME prompt"
     fi
 
     # Opt-in ChatGPT desktop, same switch as sf-toolbox on Linux.
     if [ "${CHATGPT_DESKTOP:-0}" = "1" ]; then
-        BECOME_ARGS+=(-e sparkdock_chatgpt_desktop=true)
+        ANSIBLE_ARGS+=(-e sparkdock_chatgpt_desktop=true)
     fi
 
     # Tags the caller ruled out, e.g. the front ends that need a working toolchain.
     if [ -n "${SPARKDOCK_SKIP_TAGS:-}" ]; then
-        BECOME_ARGS+=(--skip-tags "${SPARKDOCK_SKIP_TAGS}")
+        ANSIBLE_ARGS+=(--skip-tags "${SPARKDOCK_SKIP_TAGS}")
     fi
 
     # Opt-in Homebrew desktop app (BrewUI).
     if [ "${HOMEBREW_APP:-0}" = "1" ]; then
-        BECOME_ARGS+=(-e sparkdock_homebrew_app=true)
+        ANSIBLE_ARGS+=(-e sparkdock_homebrew_app=true)
     fi
 
     if [ -z "${TAGS}" ]; then
-        ansible-playbook ./ansible/macos.yml -i ./ansible/inventory.ini "${BECOME_ARGS[@]}"
+        run_ansible_playbook ./ansible/macos.yml "${ANSIBLE_ARGS[@]}"
     else
-        ansible-playbook ./ansible/macos.yml -i ./ansible/inventory.ini --tags=${TAGS} "${BECOME_ARGS[@]}"
+        run_ansible_playbook ./ansible/macos.yml --tags=${TAGS} "${ANSIBLE_ARGS[@]}"
     fi
 
 # Run Python unit tests (stdlib unittest only; no third-party deps).
