@@ -30,7 +30,7 @@ PLAYBOOK = """
       when: false
     - name: Read the environment
       setup:
-        gather_subset: [env]
+        gather_subset: ["!all", "!min", env]
     - name: Warn and succeed
       shell: source "{{ utils }}" && log_warn "old version" >&2; echo plain >&2
       args: {executable: /bin/bash}
