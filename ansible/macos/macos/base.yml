@@ -169,6 +169,7 @@
           - "Prefix: {{ homebrew_prefix }}"
           - "Install path: {{ homebrew_install_path }}"
           - "Bin path: {{ homebrew_brew_bin_path }}"
+      when: ansible_verbosity >= 1
 
     - name: Check which deprecated taps are actually installed
       tags: brew_packages

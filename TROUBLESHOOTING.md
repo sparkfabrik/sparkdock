@@ -18,6 +18,14 @@ Please find hints and troubleshooting information on our company playbook: http:
 - At least 5GB free disk space for development tools
 - Homebrew will be installed automatically if not present
 
+### Provisioning Output
+
+Provisioning prints one line per task, with its messages, warnings and failures. The commands, output and errors of every task in the last run are in `~/.cache/sparkdock/ansible.log`. To print everything in the terminal instead:
+
+```bash
+SPARKDOCK_VERBOSE=1 sparkdock
+```
+
 ### SparkJust (sjust) Commands
 
 Sparkdock includes the `sjust` task runner for common development tasks. If you encounter issues:
