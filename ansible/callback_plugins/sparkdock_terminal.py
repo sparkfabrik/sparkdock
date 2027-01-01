@@ -22,9 +22,24 @@ from ansible.plugins.callback import CallbackBase
 DEBUG_ACTIONS = ("debug", "ansible.builtin.debug", "ansible.legacy.debug")
 LOG_PATH = os.path.join("~", ".cache", "sparkdock", "ansible.log")
 MAX_DETAIL_LINES = 40
-# Ansible keeps the exported environment in the facts, and it can hold tokens.
-# The *_lines keys repeat stdout and stderr.
-UNLOGGED_KEYS = ("ansible_facts", "stdout_lines", "stderr_lines")
+# Only these result fields go to the log. Others can hold secrets, such as the
+# exported environment in the facts or a whole file read by slurp.
+LOGGED_KEYS = (
+    "msg",
+    "cmd",
+    "rc",
+    "stdout",
+    "stderr",
+    "module_stdout",
+    "module_stderr",
+    "path",
+    "dest",
+    "state",
+    "changed",
+    "false_condition",
+    "skip_reason",
+    "censored",
+)
 GENERIC_ERRORS = ("Task failed.", "Module failed.")
 ANSI_CODES = re.compile(r"\x1b\[[0-9;]*m")
 # Warnings that a script prints while it succeeds: log_warn or the emoji.
@@ -47,11 +62,13 @@ def flatten(value):
 
 
 def loggable(res):
-    clean = {key: value for key, value in res.items() if key not in UNLOGGED_KEYS}
-    if isinstance(clean.get("results"), list):
+    clean = {key: res[key] for key in LOGGED_KEYS if key in res}
+    label = res.get("_ansible_item_label")
+    if isinstance(label, str):
+        clean["item"] = label
+    if isinstance(res.get("results"), list):
         clean["results"] = [
-            loggable(item) if isinstance(item, dict) else item
-            for item in clean["results"]
+            loggable(item) for item in res["results"] if isinstance(item, dict)
         ]
     return clean
 
@@ -60,8 +77,8 @@ def error_causes(result):
     """Return the messages of the exception chain, which ansible-core 2.19 and
     later keep outside the result."""
     causes = []
-    # A no_log result has no exception key.
-    if "exception" in result._result:
+    # The exception is not censored for a no_log task.
+    if not result._task.no_log and "censored" not in result._result:
         event = getattr(getattr(result, "exception", None), "event", None)
         while event is not None:
             if event.msg not in GENERIC_ERRORS:
@@ -164,7 +181,8 @@ class CallbackModule(CallbackBase):
         if self.log is None:
             return
         details = loggable(result._result)
-        causes = error_causes(result)
+        causes = [cause for _, item in self.failed_items for cause in item]
+        causes = causes or error_causes(result)
         if causes:
             details["causes"] = causes
         elapsed = time.monotonic() - self.task_started

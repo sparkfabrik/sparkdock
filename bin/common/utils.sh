@@ -501,10 +501,12 @@ run_ansible_playbook() {
     elif [[ "${SPARKDOCK_VERBOSE:-0}" == "1" ]] || is_ci_environment; then
         ansible-playbook -v "$@"
     else
-        local root
+        local root plugins
         root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")/../.." && pwd)"
+        # The variable replaces Ansible's default search path, so keep it.
+        plugins="${ANSIBLE_CALLBACK_PLUGINS:-${HOME}/.ansible/plugins/callback:/usr/share/ansible/plugins/callback}"
         ANSIBLE_STDOUT_CALLBACK=sparkdock_terminal \
-            ANSIBLE_CALLBACK_PLUGINS="${root}/ansible/callback_plugins" \
+            ANSIBLE_CALLBACK_PLUGINS="${root}/ansible/callback_plugins:${plugins}" \
             ansible-playbook "$@"
     fi
 }

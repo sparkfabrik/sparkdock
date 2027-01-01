@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import os
 import pty
 import shutil
@@ -43,6 +44,21 @@ PLAYBOOK = """
     - name: Show a message
       debug:
         msg: [first line, [nested line]]
+    - name: Read a file
+      slurp: {src: "{{ playbook_dir }}/secret.json"}
+    - name: Hidden failure
+      fail: {msg: failed-secret}
+      no_log: true
+      ignore_errors: true
+    - name: Hidden loop failure
+      fail: {msg: "{{ item }}"}
+      loop: [looped-secret]
+      no_log: true
+      ignore_errors: true
+    - name: Tolerated loop
+      command: {cmd: echo, chdir: "{{ item }}"}
+      loop: [/missing-one, /missing-two]
+      ignore_errors: true
     - name: Hidden secret
       command: echo top-secret
       no_log: true
@@ -69,6 +85,7 @@ class AnsibleOutputTestCase(unittest.TestCase):
         self.home = Path(tmp.name)
         self.log = self.home / ".cache" / "sparkdock" / "ansible.log"
         (self.home / "play.yml").write_text(PLAYBOOK)
+        (self.home / "secret.json").write_text("file-secret")
         drop = ("CI", "GITHUB_ACTIONS", "RUNNER_OS", "CIRRUS_CI", "SPARKDOCK_VERBOSE")
         self.env = {
             key: value
@@ -117,6 +134,15 @@ class WrapperTest(AnsibleOutputTestCase):
             with self.subTest(env=env):
                 self.assertEqual(self.run_stub(**env), "callback=none args=-v play.yml")
 
+    def test_keeps_the_callback_search_path(self) -> None:
+        stub = self.home / "bin" / "ansible-playbook"
+        stub.write_text('#!/bin/sh\necho "$ANSIBLE_CALLBACK_PLUGINS"\n')
+        own = str(REPO_ROOT / "ansible" / "callback_plugins")
+        self.assertEqual(
+            self.run_stub(ANSIBLE_CALLBACK_PLUGINS="/mine"), f"{own}:/mine"
+        )
+        self.assertIn(f"{own}:{self.home}/.ansible/plugins/callback:", self.run_stub())
+
     def test_keeps_the_callback_of_the_caller(self) -> None:
         self.assertEqual(
             self.run_stub(ANSIBLE_STDOUT_CALLBACK="sparkdock"),
@@ -164,13 +190,17 @@ class TerminalOutputTest(AnsibleOutputTestCase):
             self.assertNotIn(text, result.stdout)
 
     def test_log_has_the_detail_but_no_secrets(self) -> None:
-        self.play()
+        result = self.play()
         log = self.log.read_text()
         self.assertIn("TASK [Unchanged task]", log)
         self.assertIn("hidden-output", log)
         self.assertIn("TASK [Read the environment]", log)
-        for secret in ("top-secret", "exported-secret"):
+        for path in ("/missing-one", "/missing-two"):
+            self.assertRegex(log, rf"No such file or directory: .*{path}")
+        secrets = ("top-secret", "exported-secret", "failed-secret", "looped-secret")
+        for secret in (*secrets, base64.b64encode(b"file-secret").decode()):
             self.assertNotIn(secret, log)
+            self.assertNotIn(secret, result.stdout)
         self.assertEqual(stat.S_IMODE(self.log.stat().st_mode), 0o600)
 
     def test_failure_shows_the_reason(self) -> None:
@@ -196,10 +226,12 @@ class TerminalOutputTest(AnsibleOutputTestCase):
         # Writes to a pipe fail once its reader is gone.
         self.log.parent.mkdir(parents=True)
         os.mkfifo(self.log)
-        reader = threading.Thread(target=lambda: self.log.open("rb").close())
+        reader = threading.Thread(
+            target=lambda: self.log.open("rb").close(), daemon=True
+        )
         reader.start()
         result = self.play("-e", "break_it=true")
-        reader.join()
+        reader.join(timeout=5)
         self.assertIn("Log stopped: ", result.stdout)
         self.assertIn("      the-reason", result.stdout)
         self.assertIn("1 failed in ", result.stdout)
