@@ -172,7 +172,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Provisioning prints only changes, messages, warnings and failures, shows the running task with its elapsed time, and saves the full detail in `~/.cache/sparkdock/ansible.log`
+- Provisioning prints one line per task with its messages, warnings and failures, shows the running task with its elapsed time, and saves the full detail in `~/.cache/sparkdock/ansible.log`
 - **Breaking:** Remote Login on macOS accepts SSH keys only once `~/.ssh/authorized_keys` has a key, and refuses root login on every Mac (tag `ssh-hardening`); add the key of each device that still logs in with a password, or override it in `/etc/ssh/sshd_config.d/000-local.conf`
 - Personal shell settings move to `~/.config/spark/shell/custom.zsh` and drop-in snippets to `~/.config/spark/shell/custom.d/*.zsh`; `~/.config/spark/shell.zsh` and `~/.config/spark/shell.d/*.zsh` still load
 - `sjust shell-enable` (also `ajust` on Linux) ends by explaining how to list, turn off and add aliases

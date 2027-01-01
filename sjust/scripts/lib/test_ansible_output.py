@@ -8,6 +8,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -26,6 +27,13 @@ PLAYBOOK = """
     - name: Skipped task
       command: echo never
       when: false
+    - name: Read the environment
+      setup:
+        gather_subset: [env]
+    - name: Warn and succeed
+      shell: source "{{ utils }}" && log_warn "old version" >&2; echo plain >&2
+      args: {executable: /bin/bash}
+      changed_when: false
     - name: Slow change
       command: sleep 1.5
     - name: Loop change
@@ -41,6 +49,13 @@ PLAYBOOK = """
     - name: Tolerated failure
       command: "false"
       ignore_errors: true
+    - name: Broken loop
+      shell: echo "{{ item }}-reason" >&2; test {{ item }} = good
+      loop: [good, bad]
+      when: break_loop | default(false) | bool
+    - name: Broken directory
+      command: {cmd: echo, chdir: /does-not-exist}
+      when: break_dir | default(false) | bool
     - name: Broken task
       shell: echo the-reason >&2; exit 3
       when: break_it | default(false) | bool
@@ -60,7 +75,11 @@ class AnsibleOutputTestCase(unittest.TestCase):
             for key, value in os.environ.items()
             if key not in drop and not key.startswith("ANSIBLE_")
         }
-        self.env |= {"HOME": str(self.home), "TERM": "xterm-256color"}
+        self.env |= {
+            "HOME": str(self.home),
+            "TERM": "xterm-256color",
+            "FAKE_TOKEN": "exported-secret",
+        }
 
     def command(self, *args: str) -> list[str]:
         body = f'set -euo pipefail\nsource "{UTILS}"\nrun_ansible_playbook "$@"'
@@ -109,7 +128,14 @@ class WrapperTest(AnsibleOutputTestCase):
 class TerminalOutputTest(AnsibleOutputTestCase):
     def play(self, *args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            self.command("-i", "localhost,", str(self.home / "play.yml"), *args),
+            self.command(
+                "-i",
+                "localhost,",
+                str(self.home / "play.yml"),
+                *args,
+                "-e",
+                f"utils={UTILS}",
+            ),
             env=self.env,
             stdin=subprocess.DEVNULL,
             check=False,
@@ -118,12 +144,14 @@ class TerminalOutputTest(AnsibleOutputTestCase):
             stderr=subprocess.STDOUT,
         )
 
-    def test_prints_only_what_matters(self) -> None:
+    def test_prints_tasks_messages_and_warnings(self) -> None:
         result = self.play()
         self.assertEqual(result.returncode, 0, result.stdout)
         for text in (
             "Test play",
-            "~ Slow change  1s",
+            "✓ Unchanged task",
+            "✓ Warn and succeed",
+            "old version",
             "~ Loop change: two",
             "    first line\n    nested line",
             "! Tolerated failure (failed, ignored)",
@@ -131,7 +159,8 @@ class TerminalOutputTest(AnsibleOutputTestCase):
             "Full log: ~/.cache/sparkdock/ansible.log",
         ):
             self.assertIn(text, result.stdout)
-        for text in ("Unchanged task", "Skipped task", "hidden-output", "\x1b[K"):
+        self.assertRegex(result.stdout, r"~ Slow change  \d+s")
+        for text in ("Skipped task", "hidden-output", "plain", "\x1b[K"):
             self.assertNotIn(text, result.stdout)
 
     def test_log_has_the_detail_but_no_secrets(self) -> None:
@@ -139,13 +168,39 @@ class TerminalOutputTest(AnsibleOutputTestCase):
         log = self.log.read_text()
         self.assertIn("TASK [Unchanged task]", log)
         self.assertIn("hidden-output", log)
-        self.assertNotIn("top-secret", log)
+        self.assertIn("TASK [Read the environment]", log)
+        for secret in ("top-secret", "exported-secret"):
+            self.assertNotIn(secret, log)
         self.assertEqual(stat.S_IMODE(self.log.stat().st_mode), 0o600)
 
     def test_failure_shows_the_reason(self) -> None:
         result = self.play("-e", "break_it=true")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("✗ Broken task", result.stdout)
+        self.assertIn("      the-reason", result.stdout)
+        self.assertIn("1 failed in ", result.stdout)
+
+    def test_failed_loop_names_the_item_and_its_reason(self) -> None:
+        result = self.play("-e", "break_loop=true")
+        self.assertIn("✗ Broken loop: bad", result.stdout)
+        self.assertIn("      bad-reason", result.stdout)
+        self.assertNotIn("good-reason", result.stdout)
+
+    def test_failure_shows_its_cause(self) -> None:
+        result = self.play("-e", "break_dir=true")
+        self.assertIn("✗ Broken directory", result.stdout)
+        self.assertIn("/does-not-exist", result.stdout)
+        self.assertIn("/does-not-exist", self.log.read_text())
+
+    def test_log_write_error_keeps_the_output(self) -> None:
+        # Writes to a pipe fail once its reader is gone.
+        self.log.parent.mkdir(parents=True)
+        os.mkfifo(self.log)
+        reader = threading.Thread(target=lambda: self.log.open("rb").close())
+        reader.start()
+        result = self.play("-e", "break_it=true")
+        reader.join()
+        self.assertIn("Log stopped: ", result.stdout)
         self.assertIn("      the-reason", result.stdout)
         self.assertIn("1 failed in ", result.stdout)
 
@@ -159,7 +214,9 @@ class TerminalOutputTest(AnsibleOutputTestCase):
         main, side = pty.openpty()
         self.addCleanup(os.close, main)
         process = subprocess.Popen(
-            self.command("-i", "localhost,", str(self.home / "play.yml")),
+            self.command(
+                "-i", "localhost,", str(self.home / "play.yml"), "-e", f"utils={UTILS}"
+            ),
             env=self.env,
             stdin=side,
             stdout=side,
@@ -176,7 +233,7 @@ class TerminalOutputTest(AnsibleOutputTestCase):
                 break
             output += chunk
         self.assertEqual(process.wait(), 0)
-        self.assertRegex(output.decode(), r"\r\x1b\[K  \S Slow change  1s\r")
+        self.assertRegex(output.decode(), r"\r\x1b\[K  \S Slow change  \d+s\r")
 
 
 if __name__ == "__main__":

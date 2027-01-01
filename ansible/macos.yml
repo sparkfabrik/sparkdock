@@ -2,7 +2,8 @@
 # Fact-gathering play: refuses unsupported macOS versions before base.yml runs.
 # Runs unprivileged — root work is elevated per-task in base.yml, so this
 # must not force a sudo password for the whole run.
-- hosts: 127.0.0.1
+- name: Check the macOS version
+  hosts: 127.0.0.1
   connection: local
   tasks:
     - name: Refuse unsupported macOS versions

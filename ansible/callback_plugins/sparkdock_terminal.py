@@ -1,8 +1,8 @@
 """Sparkdock terminal callback: compact provisioning output for people.
 
-It prints changed tasks, debug messages, warnings and failures, and shows the
-running task with its elapsed time. The full result of every task goes to
-~/.cache/sparkdock/ansible.log.
+It prints one line per finished task, debug messages, warnings and failures, and
+shows the running task with its elapsed time. Skipped tasks are only counted.
+The full result of every task goes to ~/.cache/sparkdock/ansible.log.
 
 run_ansible_playbook (bin/common/utils.sh) enables it. The TUI uses the line
 protocol in sparkdock.py instead.
@@ -11,6 +11,7 @@ protocol in sparkdock.py instead.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import sys
 import threading
@@ -21,6 +22,13 @@ from ansible.plugins.callback import CallbackBase
 DEBUG_ACTIONS = ("debug", "ansible.builtin.debug", "ansible.legacy.debug")
 LOG_PATH = os.path.join("~", ".cache", "sparkdock", "ansible.log")
 MAX_DETAIL_LINES = 40
+# Ansible keeps the exported environment in the facts, and it can hold tokens.
+# The *_lines keys repeat stdout and stderr.
+UNLOGGED_KEYS = ("ansible_facts", "stdout_lines", "stderr_lines")
+GENERIC_ERRORS = ("Task failed.", "Module failed.")
+ANSI_CODES = re.compile(r"\x1b\[[0-9;]*m")
+# Warnings that a script prints while it succeeds: log_warn or the emoji.
+WARNING_LINE = re.compile(r"\s*(\[?WARN\b|⚠)")
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 
 
@@ -36,6 +44,30 @@ def flatten(value):
     if isinstance(value, (list, tuple)):
         return [line for item in value for line in flatten(item)]
     return str(value).splitlines()
+
+
+def loggable(res):
+    clean = {key: value for key, value in res.items() if key not in UNLOGGED_KEYS}
+    if isinstance(clean.get("results"), list):
+        clean["results"] = [
+            loggable(item) if isinstance(item, dict) else item
+            for item in clean["results"]
+        ]
+    return clean
+
+
+def error_causes(result):
+    """Return the messages of the exception chain, which ansible-core 2.19 and
+    later keep outside the result."""
+    causes = []
+    # A no_log result has no exception key.
+    if "exception" in result._result:
+        event = getattr(getattr(result, "exception", None), "event", None)
+        while event is not None:
+            if event.msg not in GENERIC_ERRORS:
+                causes.append(event.msg)
+            event = getattr(getattr(event, "chain", None), "event", None)
+    return causes
 
 
 class LiveLine:
@@ -105,6 +137,7 @@ class CallbackModule(CallbackBase):
         self.live = LiveLine()
         self.run_started = self.task_started = time.monotonic()
         self.log = self._open_log()
+        self.failed_items = []
 
     @staticmethod
     def _open_log():
@@ -118,18 +151,22 @@ class CallbackModule(CallbackBase):
         return os.fdopen(fd, "w", encoding="utf-8", errors="replace", buffering=1)
 
     def _log(self, text):
-        if self.log is not None:
-            self.log.write(text + "\n")
-
-    def _log_result(self, status, res):
         if self.log is None:
             return
-        # The *_lines keys repeat stdout and stderr.
-        details = {
-            key: value
-            for key, value in res.items()
-            if key not in ("stdout_lines", "stderr_lines")
-        }
+        try:
+            self.log.write(text + "\n")
+        except OSError as error:
+            # A full disk must not hide the task output.
+            self.log = None
+            self._print(f"  ! Log stopped: {error}", color="yellow")
+
+    def _log_result(self, status, result):
+        if self.log is None:
+            return
+        details = loggable(result._result)
+        causes = error_causes(result)
+        if causes:
+            details["causes"] = causes
         elapsed = time.monotonic() - self.task_started
         dump = self._dump_results(details, indent=2)
         self._log(f"{status} ({elapsed:.1f}s) {dump}")
@@ -147,7 +184,7 @@ class CallbackModule(CallbackBase):
         """Common work for a finished task. Returns its name and result."""
         self.live.stop()
         res = result._result
-        self._log_result(status, res)
+        self._log_result(status, result)
         self._handle_warnings(res)
         return result._task.get_name().strip(), res
 
@@ -160,7 +197,18 @@ class CallbackModule(CallbackBase):
             return f"{name}: {', '.join(labels)}"
         return f"{name} ({len(items)} items)"
 
-    def _print_detail(self, res):
+    def _print_warnings(self, res):
+        for key in ("stderr", "stdout"):
+            for line in flatten(res.get(key) or ""):
+                line = ANSI_CODES.sub("", line)
+                if WARNING_LINE.match(line):
+                    self._print("    " + line.strip(), color="yellow")
+
+    def _print_detail(self, res, causes):
+        message = "\n".join(flatten(res.get("msg") or ""))
+        res = dict(
+            res, msg=[message, [cause for cause in causes if cause not in message]]
+        )
         seen = []
         for key in ("msg", "module_stderr", "stderr", "module_stdout", "stdout"):
             lines = flatten(res.get(key) or "")
@@ -184,6 +232,7 @@ class CallbackModule(CallbackBase):
     def v2_playbook_on_task_start(self, task, is_conditional):
         name = task.get_name().strip()
         self.task_started = time.monotonic()
+        self.failed_items = []
         self._log(f"\nTASK [{name}]")
         self.live.start(name)
 
@@ -194,8 +243,11 @@ class CallbackModule(CallbackBase):
         self.live.items += 1
 
     v2_runner_item_on_ok = _item_done
-    v2_runner_item_on_failed = _item_done
     v2_runner_item_on_skipped = _item_done
+
+    def v2_runner_item_on_failed(self, result):
+        self._item_done(result)
+        self.failed_items.append((result._result, error_causes(result)))
 
     def v2_runner_on_ok(self, result):
         changed = result._result.get("changed", False)
@@ -210,19 +262,21 @@ class CallbackModule(CallbackBase):
         elif changed:
             changed_items = [item for item in items or [] if item.get("changed")]
             self._line("~", self._with_items(name, changed_items), "yellow")
+        else:
+            self._line("✓", name, "green")
+        for item in items or [res]:
+            self._print_warnings(item)
 
     def v2_runner_on_failed(self, result, ignore_errors=False):
         status = "ignored" if ignore_errors else "failed"
         name, res = self._finish(status, result)
-        items = res.get("results") if result._task.loop else None
-        failed_items = [item for item in items or [] if item.get("failed")]
-        title = self._with_items(name, failed_items)
+        title = self._with_items(name, [item for item, _ in self.failed_items])
         if ignore_errors:
             self._line("!", title + " (failed, ignored)", "yellow")
             return
         self._line("✗", title, "red")
-        for item in failed_items or [res]:
-            self._print_detail(item)
+        for item, causes in self.failed_items or [(res, error_causes(result))]:
+            self._print_detail(item, causes)
 
     def v2_runner_on_unreachable(self, result):
         self.v2_runner_on_failed(result)
