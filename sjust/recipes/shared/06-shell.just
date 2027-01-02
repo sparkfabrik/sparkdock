@@ -386,10 +386,10 @@ _shell-config-setup tool_name config_path sparkdock_path config_description setu
     echo "✅ Default {{tool_name}} config symlinked to ${USER_CONFIG}"
     print_setup_complete "${USER_CONFIG}" "${SPARKDOCK_CONFIG}" "{{setup_info}}"
 
-# Setup Ghostty configuration using config-file directive.
+# Load Sparkdock's Ghostty defaults, with your settings in ~/.config/ghostty/user on top.
 [group('shell')]
-shell-ghostty-setup:
+shell-ghostty-setup mode="":
     #!/usr/bin/env bash
     export SPARKDOCK_ROOT="{{_sparkdock_root}}"
     source "{{source_directory()}}/../../libs/libshell.sh"
-    sparkdock_setup_ghostty_config
+    sparkdock_setup_ghostty_config "{{mode}}"

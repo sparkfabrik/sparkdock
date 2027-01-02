@@ -250,6 +250,9 @@ if [[ ${ANSIBLE_RC} -ne 0 ]]; then
     exit ${ANSIBLE_RC}
 fi
 
+# A failure here must not fail the run.
+sjust shell-ghostty-setup auto || true
+
 # Configure shell.
 if ! is_ci_environment; then
     echo ""

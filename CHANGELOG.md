@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Provisioning configures Ghostty on macOS when it has no config, with your own settings in `~/.config/ghostty/user`
 - Provisioning ends with a recap of the changes and ignored failures, when no task failed
 - `SPARKDOCK_ANSIBLE_LOG` sets the file that keeps the full Ansible output
 - `SPARKDOCK_VERBOSE=1` prints the full Ansible output during provisioning
@@ -298,6 +299,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `sjust shell-ghostty-setup` (also `ajust` on Linux) no longer deletes a symlinked Ghostty config or overwrites `~/.config/ghostty/user`
 - `ajust sf-harness-upgrade` no longer fails on Arch Linux, which has no Homebrew
 - The Agent skills update check reports updates again after `sf-harness-status` or an interrupted sync
 - `sf-harness-sync` installs changes to every file of a skill, not only `SKILL.md`, and removes files deleted upstream

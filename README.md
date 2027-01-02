@@ -266,6 +266,10 @@ Create `~/.config/spark/shell/custom.zsh` for personal customizations — Sparkd
 
 The previous locations, `~/.config/spark/shell.zsh` and `~/.config/spark/shell.d/*.zsh`, still load, each before its replacement.
 
+**Ghostty settings:**
+
+Put your Ghostty settings in `~/.config/ghostty/user`, which overrides Sparkdock's defaults. An existing `~/.config/ghostty/config` of yours is left alone: see [Ghostty settings](config/shell/README.md#ghostty-settings) to load the defaults under it.
+
 ### HTTP Proxy
 
 Manage the local development proxy:
