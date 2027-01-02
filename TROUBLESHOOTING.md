@@ -20,7 +20,7 @@ Please find hints and troubleshooting information on our company playbook: http:
 
 ### Provisioning Output
 
-Provisioning prints one line per task, with its messages, warnings and failures. The commands, output and errors of every task in the last run are in `~/.cache/sparkdock/ansible.log`. To print everything in the terminal instead:
+Provisioning prints one line per task, with its messages, warnings and failures, and ends with a recap of what changed when no task failed. The commands, output and errors of every task in the last run are in `~/.cache/sparkdock/ansible.log`. To print everything in the terminal instead:
 
 ```bash
 SPARKDOCK_VERBOSE=1 sparkdock

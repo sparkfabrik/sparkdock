@@ -2,7 +2,9 @@
 
 It prints one line per finished task, debug messages, warnings and failures, and
 shows the running task with its elapsed time. Skipped tasks are only counted.
-The full result of every task goes to ~/.cache/sparkdock/ansible.log.
+A run without failures ends with a recap of the changes and ignored failures.
+The full result of every task goes to ~/.cache/sparkdock/ansible.log, or to
+the file in SPARKDOCK_ANSIBLE_LOG.
 
 run_ansible_playbook (bin/common/utils.sh) enables it. The TUI uses the line
 protocol in sparkdock.py instead.
@@ -20,7 +22,11 @@ import time
 from ansible.plugins.callback import CallbackBase
 
 DEBUG_ACTIONS = ("debug", "ansible.builtin.debug", "ansible.legacy.debug")
-LOG_PATH = os.path.join("~", ".cache", "sparkdock", "ansible.log")
+# sf-toolbox runs as root and sets the variable, so the log stays in the home
+# of the user.
+LOG_PATH = os.environ.get("SPARKDOCK_ANSIBLE_LOG") or os.path.join(
+    "~", ".cache", "sparkdock", "ansible.log"
+)
 MAX_DETAIL_LINES = 40
 # Only these result fields go to the log. Others can hold secrets, such as the
 # exported environment in the facts or a whole file read by slurp.
@@ -40,6 +46,7 @@ LOGGED_KEYS = (
     "skip_reason",
     "censored",
 )
+RECAP_MARKS = ("~", "!")
 GENERIC_ERRORS = ("Task failed.", "Module failed.")
 ANSI_CODES = re.compile(r"\x1b\[[0-9;]*m")
 # Warnings that a script prints while it succeeds: log_warn or the emoji.
@@ -155,13 +162,16 @@ class CallbackModule(CallbackBase):
         self.run_started = self.task_started = time.monotonic()
         self.log = self._open_log()
         self.failed_items = []
+        self.recap = []
 
     @staticmethod
     def _open_log():
         path = os.path.expanduser(LOG_PATH)
         try:
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            # Root can write here in the home of a user: never follow a symlink.
+            flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
+            fd = os.open(path, flags, 0o600)
             os.fchmod(fd, 0o600)
         except OSError:
             return None
@@ -193,6 +203,8 @@ class CallbackModule(CallbackBase):
         self._display.display(text, color=color)
 
     def _line(self, mark, text, color):
+        if mark in RECAP_MARKS:
+            self.recap.append((f"  {mark} {text}", color))
         elapsed = time.monotonic() - self.task_started
         if elapsed >= 1:
             text += "  " + format_elapsed(elapsed)
@@ -290,6 +302,15 @@ class CallbackModule(CallbackBase):
         name, res = self._finish(status, result)
         title = self._with_items(name, [item for item, _ in self.failed_items])
         if ignore_errors:
+            # A failed item can be marked as changed too, without "failed".
+            failed = [self._get_item_label(item) for item, _ in self.failed_items]
+            changed_items = [
+                item
+                for item in res.get("results") or []
+                if item.get("changed") and self._get_item_label(item) not in failed
+            ]
+            if changed_items:
+                self._line("~", self._with_items(name, changed_items), "yellow")
             self._line("!", title + " (failed, ignored)", "yellow")
             return
         self._line("✗", title, "red")
@@ -318,6 +339,12 @@ class CallbackModule(CallbackBase):
         )
         summary += " in " + format_elapsed(time.monotonic() - self.run_started)
         self._log("\n" + summary)
+        # After a failure, its reason must stay the last thing on screen.
+        if self.recap and not counts[-1][1]:
+            self._print("")
+            self._print("Recap", color="bright blue")
+            for text, color in self.recap:
+                self._print(text, color=color)
         self._print("")
         self._print(summary, color="red" if counts[-1][1] else "green")
         if self.log is not None:
