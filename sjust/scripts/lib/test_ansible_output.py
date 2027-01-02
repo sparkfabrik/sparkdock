@@ -214,6 +214,14 @@ class TerminalOutputTest(AnsibleOutputTestCase):
             self.assertNotIn(secret, result.stdout)
         self.assertEqual(stat.S_IMODE(self.log.stat().st_mode), 0o600)
 
+    def test_log_path_can_be_set(self) -> None:
+        log = self.home / "own.log"
+        self.env["SPARKDOCK_ANSIBLE_LOG"] = str(log)
+        result = self.play()
+        self.assertIn(f"Full log: {log}", result.stdout)
+        self.assertIn("TASK [Unchanged task]", log.read_text())
+        self.assertFalse(self.log.exists())
+
     def test_failure_shows_the_reason(self) -> None:
         result = self.play("-e", "break_it=true")
         self.assertNotEqual(result.returncode, 0)

@@ -3,7 +3,8 @@
 It prints one line per finished task, debug messages, warnings and failures, and
 shows the running task with its elapsed time. Skipped tasks are only counted.
 A run without failures ends with a recap of the changes and ignored failures.
-The full result of every task goes to ~/.cache/sparkdock/ansible.log.
+The full result of every task goes to ~/.cache/sparkdock/ansible.log, or to
+the file in SPARKDOCK_ANSIBLE_LOG.
 
 run_ansible_playbook (bin/common/utils.sh) enables it. The TUI uses the line
 protocol in sparkdock.py instead.
@@ -21,7 +22,11 @@ import time
 from ansible.plugins.callback import CallbackBase
 
 DEBUG_ACTIONS = ("debug", "ansible.builtin.debug", "ansible.legacy.debug")
-LOG_PATH = os.path.join("~", ".cache", "sparkdock", "ansible.log")
+# sf-toolbox runs as root and sets the variable, so the log stays in the home
+# of the user.
+LOG_PATH = os.environ.get("SPARKDOCK_ANSIBLE_LOG") or os.path.join(
+    "~", ".cache", "sparkdock", "ansible.log"
+)
 MAX_DETAIL_LINES = 40
 # Only these result fields go to the log. Others can hold secrets, such as the
 # exported environment in the facts or a whole file read by slurp.
