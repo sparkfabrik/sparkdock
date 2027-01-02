@@ -207,6 +207,9 @@ if [[ "${NON_INTERACTIVE}" != "true" ]]; then
   echo ""
 fi
 
+## Configure Ghostty.
+sjust shell-ghostty-setup auto || true
+
 ## Configure shell.
 if [[ "${NON_INTERACTIVE}" != "true" ]]; then
     sjust shell-enable

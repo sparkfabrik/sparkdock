@@ -156,6 +156,22 @@ fi
 
 Files are sourced **after** `custom.zsh`, so a user override in `custom.zsh` cannot win against a drop-in. If you need a personal value to override an MDM-pushed one, write your override in a drop-in file with a higher lexicographic name (e.g. `99-overrides.zsh`).
 
+### Ghostty settings
+
+Sparkdock configures Ghostty during provisioning. Put your settings in `~/.config/ghostty/user`: they load after Sparkdock's defaults, so they win.
+
+```ini
+font-family = "JetBrains Mono"
+font-size = 16
+```
+
+If you already have your own `~/.config/ghostty/config`, Sparkdock leaves it alone. To load the defaults under your settings, move it and run the setup:
+
+```bash
+mv -n ~/.config/ghostty/config ~/.config/ghostty/user
+sjust shell-ghostty-setup   # ajust on Linux
+```
+
 ## Usage Examples
 
 See [EXAMPLES.md](EXAMPLES.md) for comprehensive usage examples.

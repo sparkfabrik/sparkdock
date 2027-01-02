@@ -174,6 +174,39 @@ jobs:
           grep -q 'are not enabled' <<< "${output}" || fail "Unexpected shell-disable output: ${output}"
           rm -rf "${home}"
 
+      - name: Test the Ghostty setup
+        run: |
+          home="$(mktemp -d)"
+          dir="${home}/.config/ghostty"
+          base="$(pwd -P)/config/shell/config/ghostty/config"
+          setup() { HOME="${home}" just --justfile sjust/recipes/shared/06-shell.just shell-ghostty-setup "$@" </dev/null; }
+          fail() { echo "$1"; exit 1; }
+
+          # Without a config, both files are created. A second automatic run is silent.
+          setup auto
+          [[ "$(grep '^config-file' "${dir}/config")" == "config-file = ?${base}"$'\n''config-file = ?user' ]] || fail "Unexpected config"
+          [[ -f "${dir}/user" ]] || fail "The user file was not created"
+          [[ -z "$(setup auto)" ]] || fail "A configured Ghostty should print nothing"
+
+          # A custom config, also a symlinked one, is left alone.
+          rm -r "${dir}" && mkdir "${dir}"
+          echo 'font-size = 16' > "${home}/mine"
+          ln -s "${home}/mine" "${dir}/config"
+          grep -q 'kept your own' <<< "$(setup auto)" || fail "A custom config should be reported"
+          grep -q "mv ${dir}/config ${dir}/user" <<< "$(setup)" || fail "The manual steps are missing"
+          [[ -L "${dir}/config" && ! -e "${dir}/user" ]] || fail "A custom config was changed"
+
+          # The manual steps keep the settings.
+          mv "${dir}/config" "${dir}/user"
+          setup
+          [[ "$(cat "${dir}/user")" == 'font-size = 16' ]] || fail "The user settings were lost"
+
+          # A link to Sparkdock's own file, from older versions, is replaced.
+          ln -sf "${base}" "${dir}/config"
+          setup auto
+          [[ ! -L "${dir}/config" ]] || fail "The old link was not replaced"
+          rm -rf "${home}"
+
       - name: Test skill category scripts
         run: |
           bash -n \

@@ -1,6 +1,6 @@
 # Sparkdock Base Ghostty Configuration
 # This file provides sensible defaults loaded via config-file directive.
-# Customize by editing ~/.config/ghostty/config (your overrides take precedence)
+# Customize by editing ~/.config/ghostty/user (your overrides take precedence)
 # Documentation: https://ghostty.org/docs/config
 
 # Appearance

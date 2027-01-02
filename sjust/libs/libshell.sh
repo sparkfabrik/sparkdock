@@ -349,95 +349,79 @@ sparkdock_print_shell_overview() {
     fi
 }
 
-# Setup Ghostty configuration using config-file directive
-# This creates a two-file setup: main config + user overrides file.
-# This ensures proper load order per Ghostty's documentation:
-# 1. Main config is parsed (including config-file directives)
-# 2. Sparkdock base config is loaded (first config-file)
-# 3. User overrides are loaded (second config-file = user)
-# Arguments: None (uses standard paths)
+# Setup Ghostty so that it loads Sparkdock's defaults, then the user's own file.
+# Ghostty loads config-file entries in order, after the file that lists them, so the
+# values in ~/.config/ghostty/user win. A config the user wrote is never changed.
+# Arguments: $1 - "auto" prints only what matters during provisioning
 sparkdock_setup_ghostty_config() {
-    local USER_CONFIG="${HOME}/.config/ghostty/config"
-    local USER_OVERRIDES="${HOME}/.config/ghostty/user"
-    local SPARKDOCK_CONFIG="${SPARKDOCK_ROOT}/config/shell/config/ghostty/config"
+    local mode="${1:-}"
+    local config_dir="${HOME}/.config/ghostty"
+    local user_config="${config_dir}/config"
+    local user_overrides="${config_dir}/user"
+    local base_suffix="config/shell/config/ghostty/config"
+    local sparkdock_config="${SPARKDOCK_ROOT}/${base_suffix}"
+    local runner="sjust"
+    [[ "$(uname -s)" == "Darwin" ]] || runner="ajust"
 
-    # Check if user config already exists and is not empty
-    if [[ -f "${USER_CONFIG}" && -s "${USER_CONFIG}" ]]; then
-        # Check if it's a symlink
-        if [[ -L "${USER_CONFIG}" ]]; then
-            echo "⚠️  Ghostty config is a symlink, removing to create config-file based setup..."
-            rm "${USER_CONFIG}"
-        else
-            # Check if it already has the proper two-file setup
-            if grep -qE "config-file = \??user" "${USER_CONFIG}" 2>/dev/null; then
-                echo "✅ Ghostty config already properly configured with two-file setup"
-                echo "📄 Main config: ${USER_CONFIG}"
-                echo "📄 User overrides: ${USER_OVERRIDES}"
-                echo "📄 Sparkdock config: ${SPARKDOCK_CONFIG}"
-                echo ""
-                echo "ℹ️  You can customize your Ghostty configuration by editing:"
-                echo "   ${USER_OVERRIDES}"
-                echo ""
-                echo "   Any settings you add will override Sparkdock defaults."
-                return 0
-            else
-                echo "✅ Ghostty config already exists (user-managed)"
-                echo "📄 Config location: ${USER_CONFIG}"
-                echo ""
-                echo "ℹ️  To use Sparkdock's managed Ghostty configuration, follow these steps:"
-                echo ""
-                echo "   1. Move your current customizations to the overrides file:"
-                echo "      cp ${USER_CONFIG} ${USER_OVERRIDES}"
-                echo ""
-                echo "   2. Replace the contents of ${USER_CONFIG} with:"
-                echo "      config-file = ${SPARKDOCK_CONFIG}"
-                echo "      config-file = ?user"
-                echo ""
-                echo "   This loads Sparkdock defaults first, then your overrides from the 'user' file."
-                echo "   The '?' prefix means the overrides file is optional (no error if missing)."
-                echo "   See: https://ghostty.org/docs/config#splitting-into-multiple-files"
-                return 0
-            fi
-        fi
+    # Older versions linked the config straight to Sparkdock's file.
+    if [[ -L "${user_config}" && "$(readlink "${user_config}")" == *"/${base_suffix}" ]]; then
+        rm "${user_config}" || return 1
     fi
 
-    # Create new config with two config-file directives
-    echo "📦 Setting up Ghostty configuration with two-file setup..."
-    mkdir -p "$(dirname "${USER_CONFIG}")"
+    if [[ -L "${user_config}" || -s "${user_config}" ]]; then
+        if grep -qE "^[[:space:]]*config-file[[:space:]]*=.*/${base_suffix}" "${user_config}" 2>/dev/null; then
+            [[ "${mode}" == "auto" ]] && return 0
+            echo "✅ Ghostty already loads Sparkdock's defaults"
+            echo "📄 Your settings: ${user_overrides}"
+            return 0
+        fi
 
-    cat > "${USER_CONFIG}" << EOF
-# Ghostty Configuration
-# This file loads Sparkdock's base configuration and allows you to override settings.
-# Documentation: https://ghostty.org/docs/config
+        if [[ "${mode}" == "auto" ]]; then
+            echo "ℹ️  Ghostty: kept your own ${user_config}. To add Sparkdock's defaults, run: ${runner} shell-ghostty-setup"
+            return 0
+        fi
+        echo "ℹ️  Kept your own Ghostty config: ${user_config}"
+        echo ""
+        echo "To load Sparkdock's defaults and keep your settings on top of them:"
+        echo ""
+        if [[ -e "${user_overrides}" || -L "${user_overrides}" ]]; then
+            echo "  1. Copy your settings from ${user_config} into ${user_overrides}, which already exists,"
+            echo "     then rename ${user_config}."
+        else
+            echo "  1. mv ${user_config} ${user_overrides}"
+        fi
+        echo "  2. ${runner} shell-ghostty-setup"
+        echo ""
+        echo "Then you can delete from ${user_overrides} the settings that repeat Sparkdock's:"
+        echo "  ${sparkdock_config}"
+        return 0
+    fi
 
-# Load Sparkdock base configuration
-config-file = ${SPARKDOCK_CONFIG}
+    mkdir -p "${config_dir}" || return 1
+    cat > "${user_config}" << EOF || return 1
+# Managed by Sparkdock. Put your settings in the "user" file next to this one.
 
-# Load user configuration/overrides (? prefix = optional, no error if missing)
+# Sparkdock defaults.
+config-file = ?${sparkdock_config}
+
+# Your settings. They load last, so they win.
 config-file = ?user
 EOF
 
-    # Create user overrides file
-    cat > "${USER_OVERRIDES}" << 'EOF'
-# Ghostty User Overrides
-# Add your custom overrides below this line.
-# These settings will override Sparkdock defaults.
+    if [[ ! -e "${user_overrides}" && ! -L "${user_overrides}" ]]; then
+        cat > "${user_overrides}" << 'EOF' || return 1
+# Your Ghostty settings. They override Sparkdock's defaults.
 # Documentation: https://ghostty.org/docs/config
 #
 # Example:
 # font-size = 16
 # theme = Nord
 EOF
+    fi
 
-    echo "✅ Ghostty config created at ${USER_CONFIG}"
-    echo "✅ User overrides file created at ${USER_OVERRIDES}"
-    echo "📄 Sparkdock config: ${SPARKDOCK_CONFIG}"
-    echo ""
-    echo "ℹ️  Configuration uses two-file setup for proper override support:"
-    echo "   - Base settings loaded from: ${SPARKDOCK_CONFIG}"
-    echo "   - Customize by editing: ${USER_OVERRIDES}"
-    echo "   - Your settings in '?user' file override Sparkdock defaults"
-    echo "   - Changes reload automatically in Ghostty"
+    echo "✅ Ghostty configured with Sparkdock's defaults"
+    echo "📄 Your settings: ${user_overrides}"
+    echo "💡 Reload the Ghostty config or restart Ghostty to apply it"
 }
 
 # Picks which Command Line Tools package to install from a `softwareupdate --list`
