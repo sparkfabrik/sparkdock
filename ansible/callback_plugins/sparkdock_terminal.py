@@ -302,10 +302,12 @@ class CallbackModule(CallbackBase):
         name, res = self._finish(status, result)
         title = self._with_items(name, [item for item, _ in self.failed_items])
         if ignore_errors:
+            # A failed item can be marked as changed too, without "failed".
+            failed = [self._get_item_label(item) for item, _ in self.failed_items]
             changed_items = [
                 item
                 for item in res.get("results") or []
-                if item.get("changed") and not item.get("failed")
+                if item.get("changed") and self._get_item_label(item) not in failed
             ]
             if changed_items:
                 self._line("~", self._with_items(name, changed_items), "yellow")
