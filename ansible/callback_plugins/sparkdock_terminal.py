@@ -169,7 +169,9 @@ class CallbackModule(CallbackBase):
         path = os.path.expanduser(LOG_PATH)
         try:
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            # Root can write here in the home of a user: never follow a symlink.
+            flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW
+            fd = os.open(path, flags, 0o600)
             os.fchmod(fd, 0o600)
         except OSError:
             return None
@@ -300,6 +302,13 @@ class CallbackModule(CallbackBase):
         name, res = self._finish(status, result)
         title = self._with_items(name, [item for item, _ in self.failed_items])
         if ignore_errors:
+            changed_items = [
+                item
+                for item in res.get("results") or []
+                if item.get("changed") and not item.get("failed")
+            ]
+            if changed_items:
+                self._line("~", self._with_items(name, changed_items), "yellow")
             self._line("!", title + " (failed, ignored)", "yellow")
             return
         self._line("✗", title, "red")

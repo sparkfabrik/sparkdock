@@ -59,6 +59,10 @@ PLAYBOOK = """
       command: {cmd: echo, chdir: "{{ item }}"}
       loop: [/missing-one, /missing-two]
       ignore_errors: true
+    - name: Mixed loop
+      command: test {{ item }} = good
+      loop: [good, bad]
+      ignore_errors: true
     - name: Hidden secret
       command: echo top-secret
       no_log: true
@@ -195,6 +199,8 @@ class TerminalOutputTest(AnsibleOutputTestCase):
             "  ~ Slow change\n",
             "  ~ Loop change: two\n",
             "  ! Tolerated failure (failed, ignored)\n",
+            "  ~ Mixed loop: good\n",
+            "  ! Mixed loop: bad (failed, ignored)\n",
         ):
             self.assertIn(line, recap)
         self.assertIn("~ Loop change: two", tasks)
@@ -213,6 +219,15 @@ class TerminalOutputTest(AnsibleOutputTestCase):
             self.assertNotIn(secret, log)
             self.assertNotIn(secret, result.stdout)
         self.assertEqual(stat.S_IMODE(self.log.stat().st_mode), 0o600)
+
+    def test_log_never_follows_a_symlink(self) -> None:
+        target = self.home / "target"
+        target.write_text("keep")
+        self.log.parent.mkdir(parents=True)
+        self.log.symlink_to(target)
+        result = self.play()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(target.read_text(), "keep")
 
     def test_log_path_can_be_set(self) -> None:
         log = self.home / "own.log"
