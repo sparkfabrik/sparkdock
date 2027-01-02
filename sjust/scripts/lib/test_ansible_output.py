@@ -189,6 +189,17 @@ class TerminalOutputTest(AnsibleOutputTestCase):
         for text in ("Skipped task", "hidden-output", "plain", "\x1b[K"):
             self.assertNotIn(text, result.stdout)
 
+    def test_recap_repeats_changes_and_ignored_failures(self) -> None:
+        tasks, recap = self.play().stdout.split("\nRecap\n")
+        for line in (
+            "  ~ Slow change\n",
+            "  ~ Loop change: two\n",
+            "  ! Tolerated failure (failed, ignored)\n",
+        ):
+            self.assertIn(line, recap)
+        self.assertIn("~ Loop change: two", tasks)
+        self.assertNotIn("✓", recap)
+
     def test_log_has_the_detail_but_no_secrets(self) -> None:
         result = self.play()
         log = self.log.read_text()
@@ -209,6 +220,7 @@ class TerminalOutputTest(AnsibleOutputTestCase):
         self.assertIn("✗ Broken task", result.stdout)
         self.assertIn("      the-reason", result.stdout)
         self.assertIn("1 failed in ", result.stdout)
+        self.assertNotIn("Recap", result.stdout)
 
     def test_failed_loop_names_the_item_and_its_reason(self) -> None:
         result = self.play("-e", "break_loop=true")

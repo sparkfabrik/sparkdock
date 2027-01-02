@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Provisioning ends with a recap of the changes and ignored failures, when no task failed
 - `SPARKDOCK_VERBOSE=1` prints the full Ansible output during provisioning
 - AI harness skills and agent profiles sync automatically every 4 hours on macOS when there are updates, keeping local changes. Set `"auto_sync": false` in `~/.config/sparkdock/harness.json` to turn it off
 - `sf-harness-status` shows the last harness sync, its result and the skills it skipped

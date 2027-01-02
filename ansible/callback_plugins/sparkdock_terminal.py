@@ -2,6 +2,7 @@
 
 It prints one line per finished task, debug messages, warnings and failures, and
 shows the running task with its elapsed time. Skipped tasks are only counted.
+A run without failures ends with a recap of the changes and ignored failures.
 The full result of every task goes to ~/.cache/sparkdock/ansible.log.
 
 run_ansible_playbook (bin/common/utils.sh) enables it. The TUI uses the line
@@ -40,6 +41,7 @@ LOGGED_KEYS = (
     "skip_reason",
     "censored",
 )
+RECAP_MARKS = ("~", "!")
 GENERIC_ERRORS = ("Task failed.", "Module failed.")
 ANSI_CODES = re.compile(r"\x1b\[[0-9;]*m")
 # Warnings that a script prints while it succeeds: log_warn or the emoji.
@@ -155,6 +157,7 @@ class CallbackModule(CallbackBase):
         self.run_started = self.task_started = time.monotonic()
         self.log = self._open_log()
         self.failed_items = []
+        self.recap = []
 
     @staticmethod
     def _open_log():
@@ -193,6 +196,8 @@ class CallbackModule(CallbackBase):
         self._display.display(text, color=color)
 
     def _line(self, mark, text, color):
+        if mark in RECAP_MARKS:
+            self.recap.append((f"  {mark} {text}", color))
         elapsed = time.monotonic() - self.task_started
         if elapsed >= 1:
             text += "  " + format_elapsed(elapsed)
@@ -318,6 +323,12 @@ class CallbackModule(CallbackBase):
         )
         summary += " in " + format_elapsed(time.monotonic() - self.run_started)
         self._log("\n" + summary)
+        # After a failure, its reason must stay the last thing on screen.
+        if self.recap and not counts[-1][1]:
+            self._print("")
+            self._print("Recap", color="bright blue")
+            for text, color in self.recap:
+                self._print(text, color=color)
         self._print("")
         self._print(summary, color="red" if counts[-1][1] else "green")
         if self.log is not None:
